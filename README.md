@@ -269,6 +269,35 @@ Activity at most once an hour.
 
 ---
 
+### Sign in with Google (optional)
+
+Lets you (and anyone you allow) sign in with a Google account instead of typing `ADMIN_PASSWORD`.
+
+1. [Google Cloud Console](https://console.cloud.google.com/apis/credentials) → **Create credentials → OAuth client ID** → type **Web application**. If asked, set up the consent screen first (External, your email as support contact; publishing it is not needed for the basic `openid email profile` scopes).
+2. **Authorized redirect URIs**: `https://insta.zealcoder.in/auth/google/callback` (your `BASE_URL` + `/auth/google/callback`). For a client instance add `https://<client>.zealcoder.in/auth/google/callback` to the same OAuth client.
+3. In `.env`:
+   ```
+   GOOGLE_CLIENT_ID=...apps.googleusercontent.com
+   GOOGLE_CLIENT_SECRET=...
+   GOOGLE_ALLOWED_EMAILS=you@gmail.com,@zealcoder.in   # addresses and/or whole @domains
+   # GOOGLE_ONLY=true   # optional: hide the password form, Google only
+   ```
+4. Restart. The login page shows **Continue with Google**. Anyone not on the list is turned away (and you get an email about it, if email is set up). `ADMIN_PASSWORD` is still required: changing it signs everyone out, Google sessions included.
+
+### Email alerts with Resend (optional)
+
+1. On [resend.com](https://resend.com) add and verify your domain (DNS records), then create an API key.
+2. In `.env`:
+   ```
+   RESEND_API_KEY=re_...
+   MAIL_FROM=Autopilot <alerts@zealcoder.in>   # must be on the verified domain
+   ALERT_EMAIL=you@gmail.com                   # defaults to GOOGLE_ALLOWED_EMAILS
+   # SIGNIN_ALERTS=false                       # optional: no "new sign-in" emails
+   ```
+3. Restart and press **Settings → Email alerts → Send test email** in the DM app.
+
+What gets emailed: every new dashboard sign-in (method, IP, browser), 8 wrong passwords in a row, refused Google sign-ins, LinkedIn connection reminders and AI-content alerts (in addition to the chat webhook, or instead of it), and LinkedIn team invites (sent to the new member with the sign-in link and temporary password).
+
 ## Calendar and Insights
 
 The **home page** has the shared content calendar: **Instagram and LinkedIn** together, with an

@@ -327,7 +327,29 @@
   }
 
   // ---------- login ----------
-  function showLogin() { $('#hub').hidden = true; $('#login').hidden = false; }
+  async function showLogin(s) {
+    if (!s) s = await safe(get('/api/session'));
+    $('#hub').hidden = true;
+    $('#login').hidden = false;
+    // Offer whichever sign-in methods the server has: Google, the password, or both.
+    const google = !!s?.google, password = s?.password !== false;
+    const next = new URLSearchParams(location.search).get('next');
+    const g = $('#google-login');
+    g.hidden = !google;
+    g.href = '/auth/google' + (next ? '?next=' + encodeURIComponent(next) : '');
+    $('#pw-login').hidden = !password;
+    $('#login-form').password.required = password;
+    $('#login-or').hidden = !(google && password);
+    const q = new URLSearchParams(location.search);
+    const loginError = q.get('login_error');
+    if (loginError) {
+      const err = $('#login-error');
+      err.textContent = loginError;
+      err.hidden = false;
+      q.delete('login_error');
+      history.replaceState(null, '', location.pathname + (q.size ? '?' + q : '') + location.hash);
+    }
+  }
   $('#login-form').addEventListener('submit', async (e) => {
     e.preventDefault();
     const err = $('#login-error');
@@ -387,15 +409,11 @@
       when('dm', `/api/overview?days=7&tz=${tz}`), when('scheduler', '/api/posts'),
       when('linkedin', '/linkedin/api/posts'), when('linkedin', '/linkedin/api/accounts'), when('linkedin', '/linkedin/api/status'),
       when('whatsapp', '/whatsapp/api/status'),
-    const [shell, ov, igPosts, liPosts, liAcc, liStatus, wa] = await Promise.all([
-      safe(get('/api/shell')), safe(get(`/api/overview?days=7&tz=${tz}`)), safe(get('/api/posts')),
-      safe(get('/linkedin/api/posts')), safe(get('/linkedin/api/accounts')), safe(get('/linkedin/api/status')),
-      safe(get('/whatsapp/api/status')),
     ]);
     if (shell === null && ov === null && igPosts === null) {
       // The session ended (or the server is down): check before showing an empty page.
       const s = await safe(get('/api/session'));
-      if (!s?.loggedIn) return showLogin();
+      if (!s?.loggedIn) return showLogin(s);
     }
 
     const now = Date.now();
@@ -477,7 +495,7 @@
 
   async function start() {
     const s = await safe(get('/api/session'));
-    if (!s?.loggedIn) return showLogin();
+    if (!s?.loggedIn) return showLogin(s);
     // Sent here to sign in from another page (e.g. the LinkedIn login): go back once signed in. Same-site paths only.
     const next = new URLSearchParams(location.search).get('next');
     if (next && /^\/(dm|scheduler|linkedin|whatsapp|locked|clients)[\w./?=&#-]*$/.test(next)) return location.replace(next);

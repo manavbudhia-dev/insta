@@ -161,7 +161,10 @@ GRAPH_VERSION=$(envget .env GRAPH_VERSION)
 CONTROL_SECRET=$(rand 48)
 EOF
     # LinkedIn app and AI key: the client's LinkedIn scheduler uses yours unless they set their own in its Settings.
-    for k in LINKEDIN_CLIENT_ID LINKEDIN_CLIENT_SECRET LINKEDIN_VERSION ANTHROPIC_API_KEY; do
+    # Google OAuth client and Resend: shared too. Google sign-in stays off for the client until you add
+    # GOOGLE_ALLOWED_EMAILS (and ALERT_EMAIL for their alerts) to clients/<name>/.env and register
+    # https://<name>.<domain>/auth/google/callback as a redirect URI on the Google OAuth client.
+    for k in LINKEDIN_CLIENT_ID LINKEDIN_CLIENT_SECRET LINKEDIN_VERSION ANTHROPIC_API_KEY GOOGLE_CLIENT_ID GOOGLE_CLIENT_SECRET RESEND_API_KEY MAIL_FROM MAIL_REPLY_TO; do
       v="$(envget .env "$k")"; if [ -n "$v" ]; then printf '%s=%s\n' "$k" "$v" >>"$CLIENTS_DIR/$name/.env"; fi
     done
     )

@@ -490,7 +490,8 @@ function removeAccount(a){
 function removeMember(u){
  confirmDlg("Remove "+u.name+"?","They will lose access to this workspace. Their scheduled posts stay in the queue.","Remove member",async()=>{await api("/linkedin/api/users/"+u.id,{method:"DELETE"});await reload();toast("Member removed")})}
 function inviteDone(r){
- const url=location.origin+"/classic.html",d=dialog(`${dhead("Invite ready","Autopilot doesn’t send email, so share these details with "+r.name+" yourself.")}
+ const sub=r.emailed?"We emailed these sign-in details to "+r.email+".":r.emailError?"The invite email could not be sent ("+r.emailError+"), so share these details with "+r.name+" yourself.":"Share these details with "+r.name+" yourself.";
+ const url=location.origin+"/linkedin/classic.html",d=dialog(`${dhead("Invite ready",sub)}
  <div class="db"><dl class="kv"><dt>Email</dt><dd>${esc(r.email)}</dd><dt>Role</dt><dd>${r.role==="admin"?"Admin":"Editor"}</dd><dt>Sign in at</dt><dd>${esc(url)}</dd></dl>
   <label class="lbl">Temporary password</label><div class="pw"><div class="fld"><input readonly id="tp" value="${esc(r.tempPassword)}" aria-label="Temporary password" style="width:100%"></div><button class="btn" id="cpy">${ic("copy")}Copy</button></div>
   <p class="hint">This is the only time the password is shown.</p></div>
