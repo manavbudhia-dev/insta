@@ -49,6 +49,14 @@ svg.i { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-widt
 .login-card label { display: grid; gap: 6px; font-weight: 600; font-size: 13px; }
 .login-card input { height: 42px; border-radius: 11px; border: 1px solid var(--line-2); background: var(--bg); color: var(--text); padding: 0 12px; font: 14px var(--font); }
 .error { color: var(--bad); margin: 0; }
+.pw-login { display: grid; gap: 14px; }
+.pw-login[hidden] { display: none; }
+.btn.google { justify-content: center; gap: 10px; background: #fff; color: #1f1f1f; border-color: #dadce0; font-weight: 600; text-decoration: none; }
+.btn.google:hover { background: #f8f9fa; border-color: #c6c9cc; }
+.btn.google[hidden] { display: none; }
+.or { display: flex; align-items: center; gap: 10px; color: var(--muted, #8a8fa8); font-size: 12px; text-transform: uppercase; letter-spacing: .06em; }
+.or::before, .or::after { content: ""; flex: 1; height: 1px; background: var(--line-2); }
+.or[hidden] { display: none; }
 
 /* hub */
 .hub { max-width: 1180px; margin: 0 auto; padding: 22px 24px 48px; }

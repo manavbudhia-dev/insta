@@ -1330,7 +1330,7 @@
 
   views.settings = async () => {
     const g = gen;
-    const [s, wh, nx] = await Promise.all([api('/settings'), api('/integrations/webhook'), api('/integrations/n8n')]);
+    const [s, wh, nx, ml] = await Promise.all([api('/settings'), api('/integrations/webhook'), api('/integrations/n8n'), api('/mail').catch(() => null)]);
     if (g !== gen) return;
     main.innerHTML = `
       <form class="card form" id="settings-form" style="max-width:660px">
@@ -1366,7 +1366,15 @@
           <div class="row" style="gap:8px"><input type="password" id="hook-secret" readonly value="${esc(wh.secret)}" style="flex:1"><button type="button" class="btn" id="hook-show">Show</button><button type="button" class="btn" id="hook-rotate">New secret</button></div></label>` : ''}
         ${wh.last ? `<p class="hint">Last delivery: <code>${esc(wh.last.event)}</code> ${ago(wh.last.at)}, ${wh.last.ok ? `<span style="color:var(--ok,#22c55e)">delivered (HTTP ${esc(wh.last.status)})</span>` : `<span style="color:var(--bad,#ef4444)">failed: ${esc(wh.last.error)}</span>`}</p>` : ''}
         <div class="row" style="gap:8px"><button class="btn primary">Save webhook</button>${wh.url ? '<button type="button" class="btn" id="hook-test">Send test event</button>' : ''}</div>
-      </form>`;
+      </form>
+      ${ml ? `<div class="card form" style="max-width:660px;margin-top:20px">
+        <h3 style="margin:0">Email alerts</h3>
+        <p class="hint">Sent through Resend: a note for every new sign-in, blocked password attempts, LinkedIn connection reminders, and LinkedIn team invites. Set <code>RESEND_API_KEY</code>, <code>MAIL_FROM</code> and <code>ALERT_EMAIL</code> in <code>.env</code>, then restart.</p>
+        ${ml.configured
+          ? `<p class="hint">From <code>${esc(ml.from)}</code>${ml.alertTo.length ? ` to <code>${ml.alertTo.map(esc).join(', ')}</code>` : ' · <span style="color:var(--bad,#ef4444)">no ALERT_EMAIL set, so alerts have nowhere to go</span>'}</p>
+             ${ml.alertTo.length ? '<div class="row"><button type="button" class="btn" id="mail-test">Send test email</button></div>' : ''}`
+          : '<p class="hint">Email is not set up yet.</p>'}
+      </div>` : ''}`;
     $('#n8n-form').onsubmit = run(async (e) => {
       e.preventDefault();
       const f = e.target;
@@ -1398,6 +1406,11 @@
       await api('/integrations/webhook/secret', { method: 'POST' });
       route();
     }, 'New secret created');
+    const mailTest = $('#mail-test');
+    if (mailTest) mailTest.onclick = run(async () => {
+      mailTest.disabled = true;
+      try { await api('/mail/test', { method: 'POST' }); } finally { mailTest.disabled = false; }
+    }, 'Test email sent. Check your inbox.');
     const test = $('#hook-test');
     if (test) test.onclick = run(async () => {
       await api('/integrations/webhook/test', { method: 'POST' });

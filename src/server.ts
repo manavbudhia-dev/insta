@@ -1,15 +1,16 @@
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import express from 'express';
-import { assertConfig, config } from './config.js';
+import { assertConfig, config, googleConfigured } from './config.js';
 import { api } from './api.js';
 import { appEnabled, appsView, controlRouter, lastActivity, type AppId } from './apps.js';
 import { clientsAvailable, clientsRouter } from './clients.js';
-import { checkToken, endSession, isLoggedIn, login, logout, makeToken, requireLogin } from './auth.js';
+import { checkToken, endSession, isLoggedIn, login, logout, makeToken, passwordLoginEnabled, requireLogin } from './auth.js';
+import { googleRouter } from './google.js';
+import { alertRecipients, mailConfigured, notifyOwner, sendMail } from './mail.js';
 import { createLinkedInApp } from './linkedin/server.js';
 import { createWhatsAppApp } from './whatsapp/routes.js';
 import { db, getSetting, log, redact } from './db.js';
-import { db, log, redact } from './db.js';
 import { authorizeUrl, exchangeCode, sealStoredToken, startWebhookWatch } from './instagram.js';
 import { startFlowTimer } from './flows.js';
 import { startSnapshots } from './insights.js';
@@ -105,7 +106,15 @@ app.use('/api', sameOrigin);
 
 // LinkedIn post scheduler. Signed in to the dashboard = signed in there as its admin.
 // Mounted before the platform's JSON parser: its media upload streams the raw request body.
-const linkedin = createLinkedInApp({ isOwner: isLoggedIn, endOwnerSession: endSession, enabled: () => appEnabled('linkedin') });
+const linkedin = createLinkedInApp({
+  isOwner: isLoggedIn, endOwnerSession: endSession, enabled: () => appEnabled('linkedin'),
+  // Connection reminders and AI-content alerts also go to the owner by email; invites are emailed to new members.
+  notifier: {
+    enabled: () => mailConfigured() && alertRecipients().length > 0,
+    send: (text: string) => notifyOwner(`LinkedIn: ${text.replace(/^Autopilot:\s*/, '').split(/(?<=\.)\s|:\s+https?:/)[0].slice(0, 90)}`, text, { tag: 'linkedin' }),
+  },
+  mailer: { enabled: mailConfigured, send: sendMail },
+});
 app.use('/linkedin/api', sameOrigin);
 app.use('/linkedin', locked('linkedin', (req) => /^\/(api|auth)(\/|$)/.test(req.path)));
 app.use('/linkedin', linkedin.app);
@@ -121,7 +130,23 @@ app.use(express.json({ limit: '1mb' }));
 
 app.post('/api/login', login);
 app.post('/api/logout', logout);
-app.get('/api/session', (req, res) => void res.json({ loggedIn: isLoggedIn(req) }));
+// The login forms read which sign-in methods this server offers.
+app.get('/api/session', (req, res) => void res.json({ loggedIn: isLoggedIn(req), google: googleConfigured(), password: passwordLoginEnabled() }));
+app.use('/auth/google', googleRouter);
+
+// Email (Resend): whether it is set up, and a test message to the alert address.
+app.get('/api/mail', requireLogin, (_req, res) => void res.json({ configured: mailConfigured(), from: config.mailFrom || null, alertTo: alertRecipients() }));
+app.post('/api/mail/test', requireLogin, async (_req, res) => {
+  if (!mailConfigured()) return void res.status(400).json({ error: 'Set RESEND_API_KEY and MAIL_FROM in .env first.' });
+  if (!alertRecipients().length) return void res.status(400).json({ error: 'Set ALERT_EMAIL in .env to the address that should get alerts.' });
+  try {
+    const r = await sendMail({ to: alertRecipients(), subject: 'Autopilot test email', text: `Email from your Autopilot dashboard works.\n\nSign-in alerts and connection reminders will arrive at this address.\n\n${config.baseUrl}`, tag: 'test' });
+    res.json({ ok: true, id: r?.id ?? null, to: alertRecipients() });
+  } catch (e) {
+    log('warn', `Test email failed: ${redact((e as Error).message)}`);
+    res.status(502).json({ error: redact((e as Error).message) });
+  }
+});
 app.get('/api/apps', requireLogin, (_req, res) => void res.json({ ...appsView(), clients: clientsAvailable() }));
 app.use('/api/clients', requireLogin, clientsRouter);
 

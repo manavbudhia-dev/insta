@@ -51,18 +51,34 @@ export function expiryStatus(now = Date.now()) {
     .filter((a) => a.expired || a.soon);
 }
 
-export async function sendWebhook(text) {
+// Optional email channel, plugged in by the platform (Resend): { enabled(): boolean, send(text): Promise<boolean> }.
+let notifier = null;
+export function setNotifier(n) { notifier = n || null; }
+export const emailAlertsOn = () => !!(notifier && notifier.enabled());
+export const alertsOn = () => !!webhookUrl() || emailAlertsOn();
+
+// Sends an alert to the chat webhook and/or by email. Resolves true when at least one channel took it.
+// Throws only when every configured channel failed, or (strict) when the webhook failed.
+export async function sendWebhook(text, { strict = false } = {}) {
   const url = webhookUrl();
-  if (!url) return false;
-  // "text" is read by Slack, "content" by Discord; other tools can pick either.
-  const res = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ text, content: text }), signal: AbortSignal.timeout(10_000) });
-  if (!res.ok) throw new Error(`Webhook answered ${res.status}`);
-  return true;
+  const mailed = emailAlertsOn() ? notifier.send(text).catch(() => false) : Promise.resolve(false);
+  let hookErr = null, hooked = false;
+  if (url) {
+    try {
+      // "text" is read by Slack, "content" by Discord; other tools can pick either.
+      const res = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ text, content: text }), signal: AbortSignal.timeout(10_000) });
+      if (!res.ok) throw new Error(`Webhook answered ${res.status}`);
+      hooked = true;
+    } catch (e) { hookErr = e; }
+  }
+  const emailed = await mailed;
+  if (hookErr && (strict || !emailed)) throw hookErr;
+  return hooked || emailed;
 }
 
 // Each account gets one message when it enters the window and one when it actually expires.
 export async function checkExpiry() {
-  if (!webhookUrl()) return;
+  if (!alertsOn()) return;
   for (const a of expiryStatus()) {
     const key = `${a.expires_at}:${a.expired ? 'expired' : 'soon'}`;
     if (a.notified === key) continue;
@@ -70,7 +86,7 @@ export async function checkExpiry() {
     const text = a.expired
       ? `Autopilot: the LinkedIn connection for ${a.name} has expired. Scheduled posts will fail until it is reconnected${where}`
       : `Autopilot: the LinkedIn connection for ${a.name} expires in ${a.days_left} day${a.days_left === 1 ? '' : 's'}. Reconnect it before then${where}`;
-    try { await sendWebhook(text); db.prepare('update accounts set notified=? where id=?').run(key, a.id); }
+    try { if (await sendWebhook(text)) db.prepare('update accounts set notified=? where id=?').run(key, a.id); }
     catch (e) { console.error('Reminder webhook failed:', e.message); }
   }
 }
