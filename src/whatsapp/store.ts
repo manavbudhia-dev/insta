@@ -104,6 +104,11 @@ CREATE TABLE IF NOT EXISTS wa_broadcasts (
 CREATE INDEX IF NOT EXISTS idx_wa_broadcasts_due ON wa_broadcasts(status, scheduled_at);
 `);
 
+// Failed sends the owner has cleared from the Activity list (kept for broadcast stats, hidden everywhere else).
+if (!(db.prepare('PRAGMA table_info(wa_outbox)').all() as { name: string }[]).some((c) => c.name === 'dismissed')) {
+  db.exec('ALTER TABLE wa_outbox ADD COLUMN dismissed INTEGER NOT NULL DEFAULT 0');
+}
+
 export const WA_DEFAULTS: Record<string, number> = {
   wa_automation_enabled: 1,
   wa_mark_read: 1,

@@ -385,13 +385,16 @@
   async function activity() {
     const d = await api('/activity');
     main.innerHTML = `<div class="grid2">
-      <div class="panel"><div class="panel-head"><h2>Failed messages</h2></div><div class="list">
-        ${d.failed.length ? d.failed.map((f) => `<div class="row"><span class="dot bad">!</span><span class="txt"><b>+${esc(f.wa_id)} · ${esc(f.source)}</b><span title="${esc(f.error)}">${esc(f.error || '')}</span><span>${esc(f.preview || '')}</span></span><span class="acts"><span class="when">${esc(ago(f.created_at))}</span><button class="btn small" data-retry="${f.id}" type="button">Retry</button></span></div>`).join('') : '<div class="empty ok">Nothing failed</div>'}
+      <div class="panel"><div class="panel-head"><h2>Failed messages</h2>${d.failed.length ? '<button class="btn small" id="clear-failed" type="button">Clear all</button>' : ''}</div><div class="list">
+        ${d.failed.length ? d.failed.map((f) => `<div class="row"><span class="dot bad">!</span><span class="txt"><b>+${esc(f.wa_id)} · ${esc(f.source)}</b><span title="${esc(f.error)}">${esc(f.error || '')}</span><span>${esc(f.preview || '')}</span></span><span class="acts"><span class="when">${esc(ago(f.created_at))}</span><button class="btn small" data-retry="${f.id}" type="button">Retry</button><button class="btn small ghost" data-dismiss="${f.id}" type="button" title="Remove from this list">Clear</button></span></div>`).join('') : '<div class="empty ok">Nothing failed</div>'}
       </div></div>
       <div class="panel"><div class="panel-head"><h2>Log</h2></div><div class="list">
         ${d.logs.length ? d.logs.map((l) => `<div class="row"><span class="dot ${l.level === 'error' ? 'bad' : l.level === 'warn' ? 'warn' : 'wa'}">•</span><span class="txt"><b style="white-space:normal">${esc(l.message.replace(/^WhatsApp:\s*/, ''))}</b></span><span class="when">${esc(ago(l.created_at))}</span></div>`).join('') : '<div class="empty">No events yet</div>'}
       </div></div></div>`;
     $$('[data-retry]').forEach((b) => (b.onclick = run(async () => { await api(`/outbox/${b.dataset.retry}/retry`, { method: 'POST' }); toast('Queued again'); activity(); })));
+    $$('[data-dismiss]').forEach((b) => (b.onclick = run(async () => { await api(`/outbox/${b.dataset.dismiss}/dismiss`, { method: 'POST' }); activity(); })));
+    const clearAll = $('#clear-failed');
+    if (clearAll) clearAll.onclick = run(async () => { const r = await api('/outbox/dismiss-failed', { method: 'POST' }); toast(`Cleared ${r.cleared}`); activity(); });
   }
 
   // ---------------- settings ----------------

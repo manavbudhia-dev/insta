@@ -308,3 +308,19 @@ test('a failed send shows in Activity and can be retried; auth failure is not re
   await until(() => sends().length === before + 1);
   assert.equal((await call('GET', '/whatsapp/api/status')).json.configured, true);
 });
+
+test('failed sends stay out of the chat and can be cleared from Activity', async () => {
+  failNext = { code: 131026, status: 400 };
+  await call('POST', '/whatsapp/api/contacts/919800000005/send', { text: 'will fail too' });
+  await until(async () => (await call('GET', '/whatsapp/api/activity')).json.failed.some((f: any) => f.wa_id === '919800000005'));
+  const thread = (await call('GET', '/whatsapp/api/contacts/919800000005/messages')).json;
+  assert.equal(thread.queued.length, 0, 'failed send is not shown in the chat');
+  const f = (await call('GET', '/whatsapp/api/activity')).json.failed.find((x: any) => x.wa_id === '919800000005');
+  assert.equal((await call('POST', `/whatsapp/api/outbox/${f.id}/dismiss`)).status, 200);
+  assert.ok(!(await call('GET', '/whatsapp/api/activity')).json.failed.some((x: any) => x.id === f.id));
+  assert.equal((await call('POST', `/whatsapp/api/outbox/${f.id}/dismiss`)).status, 400);
+  const all = (await call('POST', '/whatsapp/api/outbox/dismiss-failed')).json;
+  assert.equal(all.ok, true);
+  assert.equal((await call('GET', '/whatsapp/api/activity')).json.failed.length, 0);
+  assert.equal((await call('GET', '/whatsapp/api/status')).json.failed24h, 0);
+});
