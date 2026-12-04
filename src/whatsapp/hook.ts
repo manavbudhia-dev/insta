@@ -14,7 +14,20 @@ export type WaEvent = (typeof WA_EVENTS)[number] | 'whatsapp.test';
 const RETRY_DELAYS_MS = (process.env.OUTHOOK_RETRY_MS ?? '5000,30000').split(',').map(Number).filter((n) => n >= 0);
 
 export function hookConfig() {
-  return { url: getSetting('wa_hook_url'), secret: open(getSetting('wa_hook_secret')) };
+  const saved = getSetting('wa_hook_events');
+  return {
+    url: getSetting('wa_hook_url'),
+    secret: open(getSetting('wa_hook_secret')),
+    events: saved ? saved.split(',').filter((e) => (WA_EVENTS as readonly string[]).includes(e)) : [...WA_EVENTS],
+  };
+}
+/** Which events are sent to n8n (all by default). Returns an error message, or '' when saved. */
+export function saveHookEvents(raw: unknown): string {
+  if (!Array.isArray(raw)) return 'events must be a list';
+  const list = raw.map(String).filter((e) => (WA_EVENTS as readonly string[]).includes(e));
+  if (!list.length) return 'Pick at least one event (or clear the URL to turn the webhook off)';
+  setSetting('wa_hook_events', list.join(','));
+  return '';
 }
 export function newHookSecret(): string {
   const s = 'whsec_' + crypto.randomBytes(24).toString('base64url');
@@ -77,7 +90,7 @@ export async function deliverTest() {
 
 export function emit(event: Exclude<WaEvent, 'whatsapp.test'>, data: Record<string, unknown>): void {
   const cfg = hookConfig();
-  if (!cfg.url || !cfg.secret) return;
+  if (!cfg.url || !cfg.secret || !cfg.events.includes(event)) return;
   const { delivery, raw } = body(event, data);
   void (async () => {
     for (let attempt = 0; ; attempt++) {

@@ -324,3 +324,76 @@ test('failed sends stay out of the chat and can be cleared from Activity', async
   assert.equal((await call('GET', '/whatsapp/api/activity')).json.failed.length, 0);
   assert.equal((await call('GET', '/whatsapp/api/status')).json.failed24h, 0);
 });
+
+test('n8n events can be picked; only ticked events are sent', async () => {
+  const s = await call('PUT', '/whatsapp/api/settings', { hookEvents: ['whatsapp.opt_out'] });
+  assert.deepEqual(s.json.hookEvents, ['whatsapp.opt_out']);
+  assert.equal((await call('PUT', '/whatsapp/api/settings', { hookEvents: [] })).status, 400);
+  const before = hookHits.length;
+  await inbound('919800000007', 'not for n8n', 'Ravi');
+  await wait(600);
+  assert.ok(!hookHits.slice(before).some((h) => h.headers['x-autopilot-event'] === 'whatsapp.message.received'), 'unticked event is not sent');
+  await call('PUT', '/whatsapp/api/settings', { hookEvents: ['whatsapp.message.received', 'whatsapp.reply.sent', 'whatsapp.reply.failed', 'whatsapp.opt_out'] });
+});
+
+test('one-click n8n setup for WhatsApp: creates, publishes and connects "WhatsApp Autopilot → Leads Sheet"', async () => {
+  const workflows: Record<string, any> = {};
+  const hits: { path: string; event: string }[] = [];
+  const n8n = http.createServer((req, res) => {
+    let raw = '';
+    req.on('data', (c) => (raw += c));
+    req.on('end', () => {
+      const url = new URL(req.url!, 'http://x');
+      const body = raw ? JSON.parse(raw) : null;
+      const send = (code: number, json: unknown) => { res.writeHead(code, { 'Content-Type': 'application/json' }); res.end(JSON.stringify(json)); };
+      if (url.pathname.startsWith('/webhook/')) { hits.push({ path: url.pathname, event: String(req.headers['x-autopilot-event']) }); return send(200, { message: 'Workflow was started' }); }
+      if (req.headers['x-n8n-api-key'] !== 'n8n-wa-key') return send(401, { message: 'unauthorized' });
+      if (url.pathname === '/api/v1/workflows' && req.method === 'GET') return send(200, { data: Object.values(workflows) });
+      if (url.pathname === '/api/v1/credentials') return send(200, { data: [{ id: 'c1', name: 'Google Sheets account', type: 'googleSheetsOAuth2Api' }] });
+      if (url.pathname === '/api/v1/workflows' && req.method === 'POST') { const id = 'wa' + (Object.keys(workflows).length + 1); workflows[id] = { ...body, id }; return send(200, workflows[id]); }
+      const m = /^\/api\/v1\/workflows\/([^/]+)(\/activate)?$/.exec(url.pathname);
+      if (m && workflows[m[1]]) {
+        if (m[2]) { workflows[m[1]].active = true; return send(200, workflows[m[1]]); }
+        if (req.method === 'PUT') { workflows[m[1]] = { ...body, id: m[1], active: workflows[m[1]].active }; return send(200, workflows[m[1]]); }
+      }
+      send(404, { message: 'not found' });
+    });
+  });
+  await new Promise<void>((r) => n8n.listen(34824, r));
+  const base = 'http://127.0.0.1:34824';
+  const sheet = 'https://docs.google.com/spreadsheets/d/1y6Ksm1CVBpe2mTkLSrhOSD_jlca1M9yMhKTrh7x7jt8/edit';
+  try {
+    assert.equal((await call('POST', '/whatsapp/api/n8n/connect', { baseUrl: base, apiKey: 'nope', sheetUrl: sheet })).status, 400);
+    const first = await call('POST', '/whatsapp/api/n8n/connect', { baseUrl: base, apiKey: 'n8n-wa-key', sheetUrl: sheet });
+    assert.equal(first.status, 200, JSON.stringify(first.json));
+    assert.equal(first.json.published, true);
+    assert.equal(first.json.tested, true);
+    const wf = workflows[first.json.workflowId];
+    assert.equal(wf.name, 'WhatsApp Autopilot → Leads Sheet');
+    assert.equal(wf.active, true);
+    const sheetNode = wf.nodes.find((n: any) => n.type === 'n8n-nodes-base.googleSheets');
+    assert.equal(sheetNode.parameters.sheetName.value, 'WhatsApp');
+    assert.deepEqual(Object.keys(sheetNode.parameters.columns.value), ['Time', 'Name', 'Phone', 'New contact', 'Text']);
+    const path = wf.nodes.find((n: any) => n.type === 'n8n-nodes-base.webhook').parameters.path;
+    assert.match(path, /^wa-autopilot-[0-9a-f]{16}$/);
+    // The app's WhatsApp webhook now points at the workflow, and the test event reached it.
+    const s = (await call('GET', '/whatsapp/api/settings')).json;
+    assert.equal(s.hookUrl, `${base}/webhook/${path}`);
+    assert.ok(hits.some((h) => h.path === `/webhook/${path}` && h.event === 'whatsapp.test'));
+    // A real message flows to it.
+    await inbound('919800000008', 'lead via one-click', 'Meera');
+    await until(() => hits.some((h) => h.event === 'whatsapp.message.received'));
+    // Second run reuses the saved key and updates the same workflow.
+    const second = await call('POST', '/whatsapp/api/n8n/connect', {});
+    assert.equal(second.json.workflowId, first.json.workflowId);
+    assert.equal(Object.keys(workflows).length, 1);
+    const st = (await call('GET', '/whatsapp/api/n8n')).json;
+    assert.ok(!JSON.stringify(st).includes('n8n-wa-key'), 'the API key is never sent back');
+    // Forget drops only the WhatsApp workflow link, not the shared API key.
+    const f = (await call('POST', '/whatsapp/api/n8n/disconnect')).json;
+    assert.equal(f.workflowId, null);
+    assert.equal(f.hasApiKey, true);
+  } finally {
+    n8n.close();
+  }
+});

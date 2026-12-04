@@ -5,13 +5,68 @@ import { open, seal } from './vault.js';
 
 /**
  * One-click n8n setup: with the n8n URL and an n8n API key, this creates (or updates) the
- * "DM Autopilot → Leads Sheet" workflow through n8n's public API, publishes it, points the outgoing
+ * "DM Autopilot → Leads Sheet" workflow (or, for WhatsApp, "WhatsApp Autopilot → Leads Sheet") through n8n's public API, publishes it, points the outgoing
  * webhook at it and sends a test event. Running it again updates the same workflow instead of adding one.
  * The one thing it cannot do is the Google sign-in: that credential is made once in n8n by a person.
  */
 
-const WORKFLOW_NAME = 'DM Autopilot → Leads Sheet';
 const SHEETS_CRED_TYPE = 'googleSheetsOAuth2Api';
+
+/** What one-click setup builds. Instagram and WhatsApp share the n8n address, API key, Google Sheet and credential. */
+export interface SetupProfile {
+  workflowName: string;
+  /** Settings keys for this workflow's id and webhook path. */
+  workflowKey: string;
+  pathKey: string;
+  pathPrefix: string;
+  triggerName: string;
+  filterName: string;
+  /** n8n expression (without ={{ }}) that is true for the events to save. */
+  filter: string;
+  saveName: string;
+  sheetTab: string;
+  /** Column name → n8n expression (without ={{ }}). */
+  columns: Record<string, string>;
+}
+
+export const INSTAGRAM_PROFILE: SetupProfile = {
+  workflowName: 'DM Autopilot → Leads Sheet',
+  workflowKey: 'n8n_workflow_id',
+  pathKey: 'n8n_webhook_path',
+  pathPrefix: 'dm-autopilot-',
+  triggerName: 'From DM Autopilot',
+  filterName: 'New DM or Comment?',
+  filter: "['message.received', 'comment.received'].includes($json.body.event)",
+  saveName: 'Save Lead',
+  sheetTab: 'Leads',
+  columns: {
+    Time: "DateTime.fromISO($json.body.created_at).setZone('Asia/Kolkata').toFormat('yyyy-MM-dd HH:mm')",
+    Event: "$json.body.event === 'comment.received' ? 'Comment' : 'DM'",
+    Username: "$json.body.data.contact.username ? '@' + $json.body.data.contact.username : ''",
+    Name: "$json.body.data.contact.name || ''",
+    IGSID: "$json.body.data.contact.igsid || ''",
+    Text: '$json.body.data.text',
+  },
+};
+
+export const WHATSAPP_PROFILE: SetupProfile = {
+  workflowName: 'WhatsApp Autopilot → Leads Sheet',
+  workflowKey: 'wa_n8n_workflow_id',
+  pathKey: 'wa_n8n_webhook_path',
+  pathPrefix: 'wa-autopilot-',
+  triggerName: 'From WhatsApp Autopilot',
+  filterName: 'New WhatsApp message?',
+  filter: "$json.body.event === 'whatsapp.message.received'",
+  saveName: 'Save WhatsApp Lead',
+  sheetTab: 'WhatsApp',
+  columns: {
+    Time: "DateTime.fromISO($json.body.created_at).setZone('Asia/Kolkata').toFormat('yyyy-MM-dd HH:mm')",
+    Name: "$json.body.data.contact.name || ''",
+    Phone: "'+' + $json.body.data.contact.wa_id",
+    'New contact': "$json.body.data.contact.is_new ? 'Yes' : 'No'",
+    Text: "$json.body.data.text || ('[' + $json.body.data.type + ']')",
+  },
+};
 
 export class SetupError extends Error {}
 
@@ -25,10 +80,10 @@ export interface N8nStatus {
   credential: { id: string; name: string } | null;
 }
 
-export function n8nStatus(): N8nStatus {
+export function n8nStatus(profile: SetupProfile = INSTAGRAM_PROFILE): N8nStatus {
   const baseUrl = getSetting('n8n_base_url');
-  const workflowId = getSetting('n8n_workflow_id') || null;
-  const path = getSetting('n8n_webhook_path');
+  const workflowId = getSetting(profile.workflowKey) || null;
+  const path = getSetting(profile.pathKey);
   let credential = null;
   try { credential = JSON.parse(getSetting('n8n_sheets_credential') || 'null'); } catch { /* ignore */ }
   return {
@@ -102,54 +157,48 @@ async function findSheetsCredential(base: string, key: string, preferId?: string
   }
 }
 
-export function buildWorkflow(path: string, sheetUrl: string, cred: { id: string; name: string } | null) {
+export function buildWorkflow(path: string, sheetUrl: string, cred: { id: string; name: string } | null, profile: SetupProfile = INSTAGRAM_PROFILE) {
   const v = (expr: string) => `={{ ${expr} }}`;
   const col = (id: string) => ({ id, displayName: id, required: false, defaultMatch: false, display: true, type: 'string', canBeUsedToMatch: true });
+  const p = profile;
   return {
-    name: WORKFLOW_NAME,
+    name: p.workflowName,
     nodes: [
       {
         parameters: { httpMethod: 'POST', path, options: {} },
-        id: crypto.randomUUID(), name: 'From DM Autopilot', type: 'n8n-nodes-base.webhook', typeVersion: 2, position: [0, 0], webhookId: crypto.randomUUID(),
+        id: crypto.randomUUID(), name: p.triggerName, type: 'n8n-nodes-base.webhook', typeVersion: 2, position: [0, 0], webhookId: crypto.randomUUID(),
       },
       {
         parameters: {
           conditions: {
             options: { caseSensitive: true, leftValue: '', typeValidation: 'strict', version: 2 },
-            conditions: [{ id: 'ev1', leftValue: v("['message.received', 'comment.received'].includes($json.body.event)"), rightValue: '', operator: { type: 'boolean', operation: 'true', singleValue: true } }],
+            conditions: [{ id: 'ev1', leftValue: v(p.filter), rightValue: '', operator: { type: 'boolean', operation: 'true', singleValue: true } }],
             combinator: 'and',
           },
           options: {},
         },
-        id: crypto.randomUUID(), name: 'New DM or Comment?', type: 'n8n-nodes-base.if', typeVersion: 2.2, position: [220, 0],
+        id: crypto.randomUUID(), name: p.filterName, type: 'n8n-nodes-base.if', typeVersion: 2.2, position: [220, 0],
       },
       {
         parameters: {
           operation: 'append',
           documentId: { __rl: true, value: sheetUrl, mode: 'url' },
-          sheetName: { __rl: true, value: 'Leads', mode: 'name' },
+          sheetName: { __rl: true, value: p.sheetTab, mode: 'name' },
           columns: {
             mappingMode: 'defineBelow',
-            value: {
-              Time: v("DateTime.fromISO($json.body.created_at).setZone('Asia/Kolkata').toFormat('yyyy-MM-dd HH:mm')"),
-              Event: v("$json.body.event === 'comment.received' ? 'Comment' : 'DM'"),
-              Username: v("$json.body.data.contact.username ? '@' + $json.body.data.contact.username : ''"),
-              Name: v("$json.body.data.contact.name || ''"),
-              IGSID: v("$json.body.data.contact.igsid || ''"),
-              Text: v('$json.body.data.text'),
-            },
+            value: Object.fromEntries(Object.entries(p.columns).map(([k, e]) => [k, v(e)])),
             matchingColumns: [],
-            schema: ['Time', 'Event', 'Username', 'Name', 'IGSID', 'Text'].map(col),
+            schema: Object.keys(p.columns).map(col),
           },
           options: {},
         },
-        id: crypto.randomUUID(), name: 'Save Lead', type: 'n8n-nodes-base.googleSheets', typeVersion: 4.5, position: [460, -20],
+        id: crypto.randomUUID(), name: p.saveName, type: 'n8n-nodes-base.googleSheets', typeVersion: 4.5, position: [460, -20],
         ...(cred ? { credentials: { [SHEETS_CRED_TYPE]: cred } } : {}),
       },
     ],
     connections: {
-      'From DM Autopilot': { main: [[{ node: 'New DM or Comment?', type: 'main', index: 0 }]] },
-      'New DM or Comment?': { main: [[{ node: 'Save Lead', type: 'main', index: 0 }], []] },
+      [p.triggerName]: { main: [[{ node: p.filterName, type: 'main', index: 0 }]] },
+      [p.filterName]: { main: [[{ node: p.saveName, type: 'main', index: 0 }], []] },
     },
     settings: { executionOrder: 'v1' },
   };
@@ -157,7 +206,19 @@ export function buildWorkflow(path: string, sheetUrl: string, cred: { id: string
 
 export interface ConnectInput { baseUrl?: unknown; apiKey?: unknown; sheetUrl?: unknown; credentialId?: unknown }
 
-export async function connectN8n(input: ConnectInput) {
+export interface ConnectHooks {
+  /** Points the app's outgoing webhook at the workflow; returns an error message or ''. */
+  saveUrl: (url: string | null) => string;
+  /** Sends a test event to the saved URL. */
+  test: () => Promise<{ ok: boolean; error?: string }>;
+}
+
+const INSTAGRAM_HOOKS: ConnectHooks = {
+  saveUrl: (url) => saveHookConfig({ url }),
+  test: () => deliverNow('test', { message: 'DM Autopilot connected to n8n by one-click setup.' }),
+};
+
+export async function connectN8n(input: ConnectInput, profile: SetupProfile = INSTAGRAM_PROFILE, hooks: ConnectHooks = INSTAGRAM_HOOKS) {
   const base = normBase(String(input.baseUrl ?? getSetting('n8n_base_url')));
   const key = String(input.apiKey ?? '').trim() || open(getSetting('n8n_api_key'));
   if (!key) throw new SetupError('Paste an n8n API key (n8n → Settings → n8n API → Create an API key).');
@@ -175,9 +236,9 @@ export async function connectN8n(input: ConnectInput) {
   setSetting('n8n_sheets_credential', JSON.stringify(cred));
 
   // 3. Create or update the workflow. A secret-looking path, so nobody can guess the URL and post fake leads.
-  const path = getSetting('n8n_webhook_path') || `dm-autopilot-${crypto.randomBytes(8).toString('hex')}`;
-  const body = buildWorkflow(path, sheetUrl, cred);
-  let id = getSetting('n8n_workflow_id');
+  const path = getSetting(profile.pathKey) || `${profile.pathPrefix}${crypto.randomBytes(8).toString('hex')}`;
+  const body = buildWorkflow(path, sheetUrl, cred, profile);
+  let id = getSetting(profile.workflowKey);
   if (id) {
     try {
       await n8n(base, key, 'PUT', `/workflows/${encodeURIComponent(id)}`, body);
@@ -191,12 +252,12 @@ export async function connectN8n(input: ConnectInput) {
     id = String(created?.id ?? '');
     if (!id) throw new SetupError('n8n did not return the new workflow id');
   }
-  setSetting('n8n_workflow_id', id);
-  setSetting('n8n_webhook_path', path);
+  setSetting(profile.workflowKey, id);
+  setSetting(profile.pathKey, path);
 
-  const status = n8nStatus();
+  const status = n8nStatus(profile);
   if (!cred) {
-    log('warn', 'n8n setup: workflow created, but no Google Sheets credential was found in n8n');
+    log('warn', `n8n setup: "${profile.workflowName}" created, but no Google Sheets credential was found in n8n`);
     return { ...status, published: false, tested: false, needs: 'google' as const };
   }
 
@@ -208,14 +269,16 @@ export async function connectN8n(input: ConnectInput) {
   }
 
   // 5. Point our webhook at it and prove it works.
-  const err = saveHookConfig({ url: status.webhookUrl });
+  const err = hooks.saveUrl(status.webhookUrl);
   if (err) throw new SetupError(err);
-  const test = await deliverNow('test', { message: 'DM Autopilot connected to n8n by one-click setup.' });
-  log('info', `n8n one-click setup finished (workflow ${id}); test event ${test.ok ? 'delivered' : `failed: ${test.error}`}`);
+  const test = await hooks.test();
+  log('info', `n8n one-click setup finished: "${profile.workflowName}" (workflow ${id}); test event ${test.ok ? 'delivered' : `failed: ${test.error}`}`);
   return { ...status, published: true, tested: test.ok, testError: test.ok ? null : test.error, needs: null };
 }
 
-export function disconnectN8n(): void {
-  for (const k of ['n8n_api_key', 'n8n_workflow_id', 'n8n_webhook_path', 'n8n_sheets_credential']) setSetting(k, '');
-  log('info', 'n8n one-click setup forgotten (the workflow in n8n was left as it is)');
+export function disconnectN8n(profile: SetupProfile = INSTAGRAM_PROFILE): void {
+  // Instagram's "Forget" drops the shared API key too; WhatsApp's only forgets its own workflow link.
+  const keys = profile === INSTAGRAM_PROFILE ? ['n8n_api_key', profile.workflowKey, profile.pathKey, 'n8n_sheets_credential'] : [profile.workflowKey, profile.pathKey];
+  for (const k of keys) setSetting(k, '');
+  log('info', `n8n one-click setup forgotten for "${profile.workflowName}" (the workflow in n8n was left as it is)`);
 }
