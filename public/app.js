@@ -264,14 +264,14 @@
     posts: { icon: 'calendar', title: () => 'Content calendar', sub: 'Plan photos, carousels, reels and stories by month. Times are in your local timezone.' },
     insights: { icon: 'chart', title: () => 'Insights', sub: 'How your conversations, automations and posts are performing.' },
     activity: { icon: 'activity', title: () => 'Activity', sub: 'Every reply the system queued, and what happened to it.' },
-    settings: { icon: 'settings', title: () => 'Settings', sub: 'Safety limits and how comments are collected.' },
+    settings: { icon: 'settings', title: () => 'Settings', sub: 'Safety limits, how comments are collected, and sending events to n8n.' },
   };
   let currentView = 'overview';
   const hour = () => new Date().getHours();
   const greeting = () => (hour() < 12 ? 'Good morning' : hour() < 18 ? 'Good afternoon' : 'Good evening');
   const firstName = () => {
     const a = chrome?.account;
-    const n = (a?.name || '').trim().split(/\s+/)[0] || a?.username || '';
+    const n = (chrome?.user?.name || '').trim().split(/\s+/)[0] || (a?.name || '').trim().split(/\s+/)[0] || a?.username || '';
     return n ? n.charAt(0).toUpperCase() + n.slice(1) : 'there';
   };
 
@@ -282,6 +282,8 @@
     const icon = currentView === 'overview' ? (h >= 6 && h < 18 ? 'sun' : 'moon') : pg.icon;
     const tone = currentView === 'overview' ? (icon === 'sun' ? 'sun' : 'moon') : '';
     const initial = firstName().charAt(0).toUpperCase();
+    // Google profile photo of whoever signed in; otherwise the connected Instagram account's picture.
+    const photo = chrome?.user?.picture || a?.picture;
     $('#topbar').innerHTML = `
       <div class="tile-ico ${tone}">${ic(icon)}</div>
       <div class="titles"><h1>${esc(pg.title())}</h1><p>${esc(pg.sub)}</p></div>
@@ -289,7 +291,7 @@
         ${a ? `<button class="acct" id="acct" data-pop type="button" aria-haspopup="menu">${IG('ig')}<span class="who"><b>@${esc(a.username)}</b><span>Connected</span></span>${ic('down')}</button>`
           : `<button class="acct" id="acct" data-pop type="button">${IG('ig')}<span class="who"><b>Instagram</b><span class="off">Not connected</span></span>${ic('down')}</button>`}
         <button class="icon-btn" id="bell" type="button" aria-label="Notifications">${ic('bell')}${chrome?.alerts ? '<i class="dot-alert"></i>' : ''}</button>
-        <button class="avatar" id="me" data-pop type="button" aria-label="Account menu">${a?.picture ? `<img src="${esc(a.picture)}" alt="">` : esc(initial)}</button>
+        <button class="avatar" id="me" data-pop type="button" aria-label="Account menu" title="${esc(chrome?.user?.email || '')}">${photo ? `<img src="${esc(photo)}" alt="" referrerpolicy="no-referrer">` : esc(initial)}</button>
       </div>`;
     $('#acct').onclick = (e) => accountMenu(e.currentTarget);
     $('#bell').onclick = run(showAlerts);
@@ -1330,7 +1332,7 @@
 
   views.settings = async () => {
     const g = gen;
-    const s = await api('/settings');
+    const [s, wh, nx, ml] = await Promise.all([api('/settings'), api('/integrations/webhook'), api('/integrations/n8n'), api('/mail').catch(() => null)]);
     if (g !== gen) return;
     main.innerHTML = `
       <form class="card form" id="settings-form" style="max-width:660px">
@@ -1345,7 +1347,77 @@
           <label>Recent posts to watch<input type="number" name="poll_media_count" min="1" max="50" value="${s.poll_media_count}"></label>
         </div>
         <div class="row"><button class="btn primary">Save settings</button></div>
-      </form>`;
+      </form>
+      <form class="card form" id="n8n-form" style="max-width:660px;margin-top:20px">
+        <h3 style="margin:0">One-click n8n setup</h3>
+        <p class="hint">Creates the <b>DM Autopilot → Leads Sheet</b> workflow in your n8n, publishes it and connects it here. Running it again updates the same workflow. Before the first run: in n8n create an API key (<b>Settings → n8n API</b>) and connect Google once (<b>Credentials → Google Sheets OAuth2</b>). The sheet needs a tab named <code>Leads</code> with headers Time | Event | Username | Name | IGSID | Text.</p>
+        <label>n8n address<input type="url" name="baseUrl" placeholder="https://n8n.example.com" value="${esc(nx.baseUrl)}"></label>
+        <label>n8n API key <span class="hint">${nx.hasApiKey ? 'Saved (encrypted). Leave empty to keep it.' : 'Stored encrypted.'}</span><input type="password" name="apiKey" autocomplete="off" placeholder="${nx.hasApiKey ? '••••••••' : 'eyJ…'}"></label>
+        <label>Google Sheet link<input type="url" name="sheetUrl" placeholder="https://docs.google.com/spreadsheets/d/…" value="${esc(nx.sheetUrl)}"></label>
+        ${nx.workflowId ? `<p class="hint">Connected workflow: <a href="${esc(nx.workflowUrl)}" target="_blank" rel="noopener">open in n8n</a>${nx.credential ? ` · Google: ${esc(nx.credential.name)}` : ' · <span style="color:var(--bad,#ef4444)">no Google Sheets credential in n8n yet</span>'}</p>` : ''}
+        <div class="row" style="gap:8px"><button class="btn primary" id="n8n-go">${nx.workflowId ? 'Update n8n setup' : 'Connect n8n'}</button>${nx.workflowId ? '<button type="button" class="btn" id="n8n-forget">Forget</button>' : ''}</div>
+      </form>
+      <form class="card form" id="hook-form" style="max-width:660px;margin-top:20px">
+        <h3 style="margin:0">Send events to n8n</h3>
+        <p class="hint">Every new DM, comment and automated reply is POSTed as JSON to this URL, so n8n can save leads to Google Sheets, a CRM or WhatsApp. Use the <b>Production URL</b> of a Webhook node (method POST) and keep the n8n workflow active. Leave the URL empty to turn this off.</p>
+        <label>Webhook URL<input type="url" name="url" placeholder="https://n8n.example.com/webhook/instagram" value="${esc(wh.url)}"></label>
+        <fieldset class="checks" style="border:0;padding:0;margin:0">
+          ${wh.available.map((e) => `<label class="check"><input type="checkbox" name="ev" value="${esc(e)}" ${wh.events.includes(e) ? 'checked' : ''}> <code>${esc(e)}</code> <span class="hint">${esc({ 'message.received': 'someone sent a DM, story reply or mention', 'comment.received': 'someone commented on a post', 'reply.sent': 'an automated or manual reply went out', 'reply.failed': 'a reply could not be sent' }[e] || '')}</span></label>`).join('')}
+        </fieldset>
+        ${wh.secret ? `<label>Signing secret <span class="hint">Each call carries <code>X-Autopilot-Signature: sha256=HMAC(secret, body)</code>. Optional to check in n8n; keep it private.</span>
+          <div class="row" style="gap:8px"><input type="password" id="hook-secret" readonly value="${esc(wh.secret)}" style="flex:1"><button type="button" class="btn" id="hook-show">Show</button><button type="button" class="btn" id="hook-rotate">New secret</button></div></label>` : ''}
+        ${wh.last ? `<p class="hint">Last delivery: <code>${esc(wh.last.event)}</code> ${ago(wh.last.at)}, ${wh.last.ok ? `<span style="color:var(--ok,#22c55e)">delivered (HTTP ${esc(wh.last.status)})</span>` : `<span style="color:var(--bad,#ef4444)">failed: ${esc(wh.last.error)}</span>`}</p>` : ''}
+        <div class="row" style="gap:8px"><button class="btn primary">Save webhook</button>${wh.url ? '<button type="button" class="btn" id="hook-test">Send test event</button>' : ''}</div>
+      </form>
+      ${ml ? `<div class="card form" style="max-width:660px;margin-top:20px">
+        <h3 style="margin:0">Email alerts</h3>
+        <p class="hint">Sent through Resend: a note for every new sign-in, blocked password attempts, LinkedIn connection reminders, and LinkedIn team invites. Set <code>RESEND_API_KEY</code>, <code>MAIL_FROM</code> and <code>ALERT_EMAIL</code> in <code>.env</code>, then restart.</p>
+        ${ml.configured
+          ? `<p class="hint">From <code>${esc(ml.from)}</code>${ml.alertTo.length ? ` to <code>${ml.alertTo.map(esc).join(', ')}</code>` : ' · <span style="color:var(--bad,#ef4444)">no ALERT_EMAIL set, so alerts have nowhere to go</span>'}</p>
+             ${ml.alertTo.length ? '<div class="row"><button type="button" class="btn" id="mail-test">Send test email</button></div>' : ''}`
+          : '<p class="hint">Email is not set up yet.</p>'}
+      </div>` : ''}`;
+    $('#n8n-form').onsubmit = run(async (e) => {
+      e.preventDefault();
+      const f = e.target;
+      const btn = $('#n8n-go');
+      btn.disabled = true; btn.textContent = 'Setting up…';
+      try {
+        const r = await api('/integrations/n8n/connect', { method: 'POST', body: { baseUrl: f.baseUrl.value.trim(), apiKey: f.apiKey.value.trim() || undefined, sheetUrl: f.sheetUrl.value.trim() } });
+        if (r.needs === 'google') toast('Workflow created. Connect Google Sheets once in n8n (Credentials), then press Update n8n setup.', true);
+        else toast(r.tested ? 'n8n connected: workflow published and test event delivered' : `Workflow published, but the test event failed: ${r.testError}`, !r.tested);
+      } finally { route(); }
+    });
+    const forget = $('#n8n-forget');
+    if (forget) forget.onclick = run(async () => {
+      if (!confirm('Forget the n8n API key and workflow link? The workflow in n8n stays as it is.')) return;
+      await api('/integrations/n8n/disconnect', { method: 'POST' });
+      route();
+    }, 'n8n setup forgotten');
+    $('#hook-form').onsubmit = run(async (e) => {
+      e.preventDefault();
+      const f = e.target;
+      await api('/integrations/webhook', { method: 'PUT', body: { url: f.url.value.trim(), events: [...f.querySelectorAll('input[name=ev]:checked')].map((i) => i.value) } });
+      route();
+    }, 'Webhook saved');
+    const show = $('#hook-show');
+    if (show) show.onclick = () => { const i = $('#hook-secret'); i.type = i.type === 'password' ? 'text' : 'password'; show.textContent = i.type === 'password' ? 'Show' : 'Hide'; };
+    const rotate = $('#hook-rotate');
+    if (rotate) rotate.onclick = run(async () => {
+      if (!confirm('Make a new signing secret? n8n checks that use the old one will fail until you update them.')) return;
+      await api('/integrations/webhook/secret', { method: 'POST' });
+      route();
+    }, 'New secret created');
+    const mailTest = $('#mail-test');
+    if (mailTest) mailTest.onclick = run(async () => {
+      mailTest.disabled = true;
+      try { await api('/mail/test', { method: 'POST' }); } finally { mailTest.disabled = false; }
+    }, 'Test email sent. Check your inbox.');
+    const test = $('#hook-test');
+    if (test) test.onclick = run(async () => {
+      await api('/integrations/webhook/test', { method: 'POST' });
+      route();
+    }, 'Test event delivered to n8n');
     $('#settings-form').onsubmit = run(async (e) => {
       e.preventDefault();
       const f = e.target;

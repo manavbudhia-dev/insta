@@ -173,6 +173,10 @@ function addColumn(table: string, column: string, ddl: string): void {
 addColumn('media_cache', 'comments_polled_at', 'INTEGER NOT NULL DEFAULT 0');
 addColumn('contacts', 'tags', "TEXT NOT NULL DEFAULT '[]'");
 addColumn('outbox', 'flow_id', 'INTEGER');
+// Who signed in (Google sign-in fills these; password sessions leave them empty).
+addColumn('sessions', 'email', 'TEXT');
+addColumn('sessions', 'name', 'TEXT');
+addColumn('sessions', 'picture', 'TEXT');
 addColumn('outbox', 'ignore_pause', 'INTEGER NOT NULL DEFAULT 0');
 addColumn('messages', 'flow_id', 'INTEGER');
 
@@ -217,9 +221,10 @@ export function redact(text: string): string {
   let out = String(text)
     .replace(/((?:access_token|client_secret|appsecret_proof|input_token|code)=)[^&\s"']+/gi, '$1[redacted]')
     .replace(/(Bearer\s+)[\w.\-|]+/gi, '$1[redacted]')
-    .replace(/\b(?:EAA|IGAA|IGQ)[A-Za-z0-9_-]{20,}/g, '[redacted]');
-  const stored = openSecret((db.prepare("SELECT value FROM settings WHERE key = 'ig_token'").get() as { value: string } | undefined)?.value ?? '');
-  for (const s of [stored, config.metaAppSecret, config.adminPassword, config.sessionSecret, config.webhookVerifyToken]) {
+    .replace(/\b(?:EAA|IGAA|IGQ)[A-Za-z0-9_-]{20,}/g, '[redacted]')
+    .replace(/whsec_[A-Za-z0-9_-]{10,}/g, '[redacted]');
+  const stored = (db.prepare("SELECT value FROM settings WHERE key IN ('ig_token', 'wa_token', 'wa_app_secret')").all() as { value: string }[]).map((r) => openSecret(r.value));
+  for (const s of [...stored, config.metaAppSecret, config.adminPassword, config.sessionSecret, config.webhookVerifyToken]) {
     if (s && s.length >= 8) out = out.split(s).join('[redacted]');
   }
   return out;

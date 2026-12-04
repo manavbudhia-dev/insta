@@ -11,6 +11,7 @@
   const P = {
     chat: '<path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/>',
     calendar: '<rect x="3" y="4" width="18" height="18" rx="2"/><path d="M16 2v4M8 2v4M3 10h18"/>',
+    whatsapp: '<path d="M3 21l1.7-4.6A8.5 8.5 0 1 1 8 19.6z"/><path d="M9 9.5c0 3 2.5 5.5 5.5 5.5l1.2-1.4-2-1-1 .8a4 4 0 0 1-2.1-2.1l.8-1-1-2z"/>',
     linkedin: '<rect x="3" y="3" width="18" height="18" rx="3"/><path d="M8 10v7M8 7v.01M12 17v-4a2 2 0 0 1 4 0v4M12 10v7"/>',
     arrow: '<path d="M5 12h14m-7-7 7 7-7 7"/>',
     refresh: '<path d="M21 12a9 9 0 0 1-15.5 6.2L3 16m0 5v-5h5M3 12a9 9 0 0 1 15.5-6.2L21 8m0-5v5h-5"/>',
@@ -134,6 +135,7 @@
   }
 
   async function renderStudio() {
+    if (!on('linkedin')) return;
     const body = $('#studio-body');
     let accounts;
     try {
@@ -325,7 +327,29 @@
   }
 
   // ---------- login ----------
-  function showLogin() { $('#hub').hidden = true; $('#login').hidden = false; }
+  async function showLogin(s) {
+    if (!s) s = await safe(get('/api/session'));
+    $('#hub').hidden = true;
+    $('#login').hidden = false;
+    // Offer whichever sign-in methods the server has: Google, the password, or both.
+    const google = !!s?.google, password = s?.password !== false;
+    const next = new URLSearchParams(location.search).get('next');
+    const g = $('#google-login');
+    g.hidden = !google;
+    g.href = '/auth/google' + (next ? '?next=' + encodeURIComponent(next) : '');
+    $('#pw-login').hidden = !password;
+    $('#login-form').password.required = password;
+    $('#login-or').hidden = !(google && password);
+    const q = new URLSearchParams(location.search);
+    const loginError = q.get('login_error');
+    if (loginError) {
+      const err = $('#login-error');
+      err.textContent = loginError;
+      err.hidden = false;
+      q.delete('login_error');
+      history.replaceState(null, '', location.pathname + (q.size ? '?' + q : '') + location.hash);
+    }
+  }
   $('#login-form').addEventListener('submit', async (e) => {
     e.preventDefault();
     const err = $('#login-error');
@@ -345,6 +369,25 @@
   };
 
   // ---------- hub ----------
+  // Which apps this workspace has. A client's owner switches them on the main dashboard; locked ones are shown as upgrades.
+  let appsInfo = { apps: { dm: true, scheduler: true, linkedin: true, whatsapp: true }, upsell: {}, clients: false };
+  const on = (id) => appsInfo.apps[id] !== false;
+  const PERKS = {
+    dm: ['Instant replies to DMs and comments', 'Comment-to-DM with links', 'Visual flows and inbox'],
+    scheduler: ['Plan posts, reels and stories', 'Calendar that publishes on time', 'Post insights'],
+    linkedin: ['Schedule posts for profiles and pages', 'AI-written drafts', 'Analytics'],
+    whatsapp: ['Auto-replies with buttons', 'Template broadcasts', 'Shared WhatsApp inbox'],
+  };
+  const lockedCard = (a) => `
+    <a class="app locked" href="/locked?app=${a.id}">
+      <div class="app-top">
+        <div class="app-ico ${a.cls}">${ic(a.icon)}</div>
+        <span class="pill warn lock">Locked</span>
+      </div>
+      <div><h3>${esc(a.name)}</h3><p>${esc(a.desc)}</p></div>
+      <ul class="perks">${(PERKS[a.id] || []).map((p) => `<li>${esc(p)}</li>`).join('')}</ul>
+      <div class="app-foot"><span class="note">Not in your plan yet</span><span class="open">Unlock ${ic('arrow')}</span></div>
+    </a>`;
   const card = (a) => `
     <a class="app" href="${a.href}">
       <div class="app-top">
@@ -356,22 +399,48 @@
       <div class="app-foot"><span class="note">${esc(a.note || '')}</span><span class="open">Open ${ic('arrow')}</span></div>
     </a>`;
 
+  // The signed-in person: Google photo, name and email when they used Google; nothing for a password session.
+  function showMe(u) {
+    const name = (u?.name || '').trim();
+    $('#me').hidden = !(u && (u.picture || name || u.email));
+    if ($('#me').hidden) return '';
+    const img = $('#me-photo');
+    $('#me-initial').textContent = '';
+    if (u.picture) {
+      img.src = u.picture;
+      img.hidden = false;
+      img.onerror = () => { img.hidden = true; $('#me-initial').textContent = (name || u.email || '?').charAt(0).toUpperCase(); };
+    } else {
+      img.hidden = true;
+      $('#me-initial').textContent = (name || u.email || '?').charAt(0).toUpperCase();
+    }
+    $('#me-name').textContent = name || u.email;
+    $('#me-email').textContent = name ? u.email || '' : '';
+    $('#me').title = u.email || '';
+    return name.split(/\s+/)[0];
+  }
+
   async function render() {
     const hr = new Date().getHours();
-    $('#hello').textContent = `${hr < 12 ? 'Good morning' : hr < 18 ? 'Good afternoon' : 'Good evening'} 👋`;
+    const first = showMe((await safe(get('/api/session')))?.user);
+    $('#hello').textContent = `${hr < 12 ? 'Good morning' : hr < 18 ? 'Good afternoon' : 'Good evening'}${first ? `, ${first}` : ''} 👋`;
     const tz = -new Date().getTimezoneOffset();
-    const [shell, ov, igPosts, liPosts, liAcc, liStatus] = await Promise.all([
-      safe(get('/api/shell')), safe(get(`/api/overview?days=7&tz=${tz}`)), safe(get('/api/posts')),
-      safe(get('/linkedin/api/posts')), safe(get('/linkedin/api/accounts')), safe(get('/linkedin/api/status')),
+    const when = (id, p) => (on(id) ? safe(get(p)) : Promise.resolve(null));
+    const [shell, ov, igPosts, liPosts, liAcc, liStatus, wa] = await Promise.all([
+      on('dm') || on('scheduler') ? safe(get('/api/shell')) : safe(get('/api/session')).then((s) => (s?.loggedIn ? {} : null)),
+      when('dm', `/api/overview?days=7&tz=${tz}`), when('scheduler', '/api/posts'),
+      when('linkedin', '/linkedin/api/posts'), when('linkedin', '/linkedin/api/accounts'), when('linkedin', '/linkedin/api/status'),
+      when('whatsapp', '/whatsapp/api/status'),
     ]);
     if (shell === null && ov === null && igPosts === null) {
       // The session ended (or the server is down): check before showing an empty page.
       const s = await safe(get('/api/session'));
-      if (!s?.loggedIn) return showLogin();
+      if (!s?.loggedIn) return showLogin(s);
     }
 
     const now = Date.now();
     const igConnected = !!shell?.account;
+    const igUsed = on('dm') || on('scheduler');
     const igSched = (igPosts || []).filter((p) => p.status === 'scheduled' || p.status === 'publishing');
     const igFailed = (igPosts || []).filter((p) => p.status === 'failed');
     const igPublished = (igPosts || []).filter((p) => p.status === 'published' && p.published_at > now - 30 * 864e5);
@@ -386,39 +455,51 @@
 
     const apps = [
       {
-        name: 'Instagram DM Automation', cls: 'dm', icon: 'chat', href: '/dm/',
+        id: 'dm', name: 'Instagram DM Automation', cls: 'dm', icon: 'chat', href: '/dm/',
         desc: 'Auto-replies, comment-to-DM, flows and your inbox.',
         state: !igConnected ? ['warn', 'Not connected'] : shell.automationEnabled ? ['ok', 'Active'] : ['warn', 'Paused'],
         stats: [[ov?.received?.value, 'DMs (7 days)'], [shell?.badge, 'Awaiting reply'], [ov ? rulesOn : null, 'Rules on']],
         note: acct || 'Connect your Instagram account to start',
       },
       {
-        name: 'Instagram Scheduler', cls: 'sched', icon: 'calendar', href: '/scheduler/',
+        id: 'scheduler', name: 'Instagram Scheduler', cls: 'sched', icon: 'calendar', href: '/scheduler/',
         desc: 'Plan photos, carousels, reels and stories on a calendar.',
         state: !igConnected ? ['warn', 'Not connected'] : igFailed.length ? ['bad', `${igFailed.length} failed`] : ['ok', 'Ready'],
         stats: [[igPosts ? igSched.length : null, 'Scheduled'], [igPosts ? igPublished.length : null, 'Published'], [igPosts ? igFailed.length : null, 'Failed']],
         note: nextIg ? `Next: ${relDay(nextIg.scheduled_at)}` : 'Nothing scheduled yet',
       },
       {
-        name: 'LinkedIn Scheduler', cls: 'li', icon: 'linkedin', href: '/linkedin/',
+        id: 'linkedin', name: 'LinkedIn Scheduler', cls: 'li', icon: 'linkedin', href: '/linkedin/',
         desc: 'Text, image, video and poll posts for profiles and pages.',
         state: liStatus && !liStatus.linkedinReady ? ['warn', 'Needs setup'] : liAcc && !liLive.length ? ['warn', 'No account'] : liFailed.length ? ['bad', `${liFailed.length} failed`] : liPosts ? ['ok', 'Ready'] : ['', 'Unavailable'],
         stats: [[liPosts ? liSched.length : null, 'Scheduled'], [liPosts ? liDrafts.length : null, 'Drafts'], [liAcc ? liLive.length : null, 'Accounts']],
         note: nextLi ? `Next: ${relDay(nextLi.when_at)}` : 'Nothing scheduled yet',
       },
+      {
+        id: 'whatsapp', name: 'WhatsApp Automation', cls: 'wa', icon: 'whatsapp', href: '/whatsapp/',
+        name: 'WhatsApp Automation', cls: 'wa', icon: 'whatsapp', href: '/whatsapp/',
+        desc: 'Auto-replies, template broadcasts, inbox and n8n.',
+        state: !wa ? ['', 'Unavailable'] : !wa.configured ? ['warn', 'Not connected'] : wa.failed24h ? ['bad', `${wa.failed24h} failed`] : wa.automation ? ['ok', 'Active'] : ['warn', 'Paused'],
+        stats: [[wa?.received7d, 'Messages (7 days)'], [wa?.awaiting, 'Awaiting reply'], [wa?.rulesOn, 'Rules on']],
+        note: wa?.display?.phone || (wa?.nextBroadcast ? `Broadcast: ${relDay(wa.nextBroadcast.scheduled_at)}` : 'Connect your WhatsApp number to start'),
+      },
     ];
-    $('#apps').innerHTML = apps.map(card).join('');
+    // Apps in the plan first, locked upgrades after them.
+    $('#apps').innerHTML = [...apps.filter((a) => on(a.id)).map(card), ...apps.filter((a) => !on(a.id)).map(lockedCard)].join('');
 
     // Needs attention: the same things each app warns about, gathered in one place.
     const att = [];
-    if (shell && !igConnected) att.push(['warn', 'Instagram account not connected', 'DM automation and the Instagram scheduler need it.', '/dm/#overview']);
-    if (igConnected && !shell.automationEnabled) att.push(['warn', 'Instagram automations are paused', 'Nobody gets automatic replies until you resume.', '/dm/#settings']);
-    if (shell?.alerts) att.push(['bad', `${shell.alerts} Instagram problem${shell.alerts === 1 ? '' : 's'} in the last 24 hours`, 'Failed replies or comment checks.', '/dm/#activity']);
+    if (igUsed && shell && !igConnected) att.push(['warn', 'Instagram account not connected', 'DM automation and the Instagram scheduler need it.', '/dm/#overview']);
+    if (on('dm') && igConnected && !shell.automationEnabled) att.push(['warn', 'Instagram automations are paused', 'Nobody gets automatic replies until you resume.', '/dm/#settings']);
+    if (on('dm') && shell?.alerts) att.push(['bad', `${shell.alerts} Instagram problem${shell.alerts === 1 ? '' : 's'} in the last 24 hours`, 'Failed replies or comment checks.', '/dm/#activity']);
     if (igFailed.length) att.push(['bad', `${igFailed.length} Instagram post${igFailed.length === 1 ? '' : 's'} failed to publish`, clip(igFailed[0].error, 80), '/scheduler/#posts']);
     if (liStatus && !liStatus.linkedinReady) att.push(['warn', 'LinkedIn app not set up', 'Add your Client ID and Secret in LinkedIn settings.', '/linkedin/settings.html']);
     else if (liAcc && !liAcc.length) att.push(['warn', 'No LinkedIn account connected', 'Connect a profile to start publishing.', '/linkedin/accounts.html']);
     for (const t of liStatus?.tokens || []) att.push([t.expired ? 'bad' : 'warn', t.expired ? `LinkedIn connection for ${t.name} expired` : `LinkedIn connection for ${t.name} expires in ${t.days_left} day${t.days_left === 1 ? '' : 's'}`, 'Reconnect it so scheduled posts keep publishing.', '/linkedin/accounts.html']);
     if (liFailed.length) att.push(['bad', `${liFailed.length} LinkedIn post${liFailed.length === 1 ? '' : 's'} failed`, clip(liFailed[0].error, 80), '/linkedin/queue.html']);
+    if (wa && !wa.configured) att.push(['warn', 'WhatsApp not connected', 'Add your Cloud API number and token in WhatsApp settings.', '/whatsapp/#settings']);
+    if (wa?.failed24h) att.push(['bad', `${wa.failed24h} WhatsApp message${wa.failed24h === 1 ? '' : 's'} failed in the last 24 hours`, 'See what went wrong in Activity.', '/whatsapp/#activity']);
+    if (wa?.awaiting) att.push(['warn', `${wa.awaiting} WhatsApp chat${wa.awaiting === 1 ? '' : 's'} awaiting a reply`, 'Reply within 24 hours, after that only templates are allowed.', '/whatsapp/#inbox']);
     if (liDrafts.some((p) => p.ai)) att.push(['warn', 'AI drafts are waiting for your approval', 'Review them in Auto content.', '/linkedin/auto.html']);
     $('#attention').innerHTML = att.length
       ? att.map(([lvl, t, d, href]) => `<a class="row" href="${href}"><span class="dot ${lvl}">${ic('alert')}</span><span class="txt"><b>${esc(t)}</b><span>${esc(d || '')}</span></span>${ic('arrow')}</a>`).join('')
@@ -436,13 +517,25 @@
 
   async function start() {
     const s = await safe(get('/api/session'));
-    if (!s?.loggedIn) return showLogin();
+    if (!s?.loggedIn) return showLogin(s);
     // Sent here to sign in from another page (e.g. the LinkedIn login): go back once signed in. Same-site paths only.
     const next = new URLSearchParams(location.search).get('next');
-    if (next && /^\/(dm|scheduler|linkedin)\/[\w./?=&#-]*$/.test(next)) return location.replace(next);
+    if (next && /^\/(dm|scheduler|linkedin|whatsapp|locked|clients)[\w./?=&#-]*$/.test(next)) return location.replace(next);
+    appsInfo = (await safe(get('/api/apps'))) || appsInfo;
+    $('#clients-link').hidden = !appsInfo.clients;
+    if (next && /^\/(dm|scheduler|linkedin|whatsapp)\/[\w./?=&#-]*$/.test(next)) return location.replace(next);
     $('#login').hidden = true;
     $('#hub').hidden = false;
-    await Promise.all([render(), loadCalendar(), renderStudio()]);
+    // The calendar shows only the schedulers this workspace has; it is loaded once that is known.
+    const plats = [on('scheduler') && 'instagram', on('linkedin') && 'linkedin'].filter(Boolean);
+    $('#cal-home').hidden = !plats.length;
+    if (plats.length === 1) $('#cal-sub').textContent = plats[0] === 'instagram' ? 'Your Instagram posts' : 'Your LinkedIn posts';
+    $('#studio').hidden = !on('linkedin');
+    if (plats.length && !calViews.posts) {
+      window.CALHOST.calendar.platforms = plats;
+      await new Promise((res) => { const s = document.createElement('script'); s.src = '/calendar.js'; s.onload = s.onerror = res; document.body.appendChild(s); });
+    }
+    await Promise.all([render(), loadCalendar(), on('linkedin') ? renderStudio() : null]);
   }
   setInterval(() => { if (!$('#hub').hidden && document.visibilityState === 'visible') render(); }, 60000);
   start();

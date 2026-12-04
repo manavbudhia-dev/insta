@@ -23,9 +23,43 @@ export const config = {
   /** Worker tick intervals (ms); lowered in tests. */
   queueTickMs: Number(env('QUEUE_TICK_MS', '2000')),
   sendGapMs: Number(env('SEND_GAP_MS', '1500')),
+  /**
+   * Multi-client setup. A client instance's Meta webhooks arrive at the main instance, so the callback URL the
+   * Meta dashboard should show is the main one, not this instance's own /webhook.
+   */
+  webhookCallbackUrl: env('WEBHOOK_CALLBACK_URL') || `${env('BASE_URL', 'http://localhost:3000').replace(/\/+$/, '')}/webhook`,
+  /** Instagram usernames or IDs this instance may use (comma-separated). Empty = any account the token can see. */
+  igAccountLock: env('IG_ACCOUNT_LOCK').split(',').map((s) => s.trim().replace(/^@/, '').toLowerCase()).filter(Boolean),
+  /** JSON file listing client instances (["http://client-a:3000", …]) that verified webhooks are passed on to. */
+  forwardWebhooksFile: env('FORWARD_WEBHOOKS_FILE'),
   /** Upper bound for uploaded post media on disk. */
   maxMediaBytes: Number(env('MAX_MEDIA_MB', '5120')) * 1024 * 1024,
+
+  /** Sign in with Google (optional). OAuth client of type "Web application" from Google Cloud Console. */
+  googleClientId: env('GOOGLE_CLIENT_ID'),
+  googleClientSecret: env('GOOGLE_CLIENT_SECRET'),
+  /** Who may sign in with Google: full addresses and/or whole domains written as "@example.com" (comma-separated). */
+  googleAllowed: env('GOOGLE_ALLOWED_EMAILS').split(',').map((s) => s.trim().toLowerCase()).filter(Boolean),
+  /** true = the password form is switched off and only Google sign-in works (ADMIN_PASSWORD is still required). */
+  googleOnly: /^(1|true|yes)$/i.test(env('GOOGLE_ONLY')),
+  /** Overridable for tests only. */
+  googleAuthBase: env('GOOGLE_AUTH_BASE', 'https://accounts.google.com').replace(/\/+$/, ''),
+  googleTokenUrl: env('GOOGLE_TOKEN_URL', 'https://oauth2.googleapis.com/token'),
+
+  /** Email through Resend (optional). */
+  resendApiKey: env('RESEND_API_KEY'),
+  /** Sender on a domain verified in Resend, e.g. "Autopilot <alerts@zealcoder.in>". */
+  mailFrom: env('MAIL_FROM'),
+  mailReplyTo: env('MAIL_REPLY_TO'),
+  /** Where owner alerts go (comma-separated). Defaults to the Google allow-list's full addresses. */
+  alertEmails: (env('ALERT_EMAIL') || env('GOOGLE_ALLOWED_EMAILS')).split(',').map((s) => s.trim()).filter((s) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(s)),
+  /** Email the owner on every new dashboard sign-in (default on when email is set up). */
+  signinAlerts: !/^(0|false|no|off)$/i.test(env('SIGNIN_ALERTS', 'true')),
+  /** Overridable for tests only. */
+  resendBase: env('RESEND_BASE', 'https://api.resend.com').replace(/\/+$/, ''),
 };
+
+export const googleConfigured = (): boolean => !!(config.googleClientId && config.googleClientSecret && config.googleAllowed.length);
 
 /** Permissions the login configuration must include (chosen in the Meta dashboard, not in the URL). */
 export const PERMISSIONS = ['instagram_basic', 'instagram_manage_messages', 'instagram_manage_comments', 'instagram_content_publish', 'instagram_manage_insights'];
@@ -52,5 +86,10 @@ export function assertConfig(): void {
     warn.push('BASE_URL is not https: the session cookie will not be marked Secure and traffic is unencrypted');
   }
   if (!config.metaAppSecret) warn.push('META_APP_SECRET is not set: webhooks cannot be verified, so every webhook is rejected');
+  if ((config.googleClientId || config.googleClientSecret) && !config.googleAllowed.length) {
+    warn.push('Google sign-in is off: set GOOGLE_ALLOWED_EMAILS to the addresses (or @domains) allowed in');
+  }
+  if (config.googleOnly && !googleConfigured()) warn.push('GOOGLE_ONLY is set but Google sign-in is not fully configured, so the password form stays on');
+  if (config.resendApiKey && !config.mailFrom) warn.push('RESEND_API_KEY is set but MAIL_FROM is not: no email will be sent');
   for (const w of warn) console.warn(`[security] ${w}`);
 }

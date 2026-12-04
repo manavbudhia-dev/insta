@@ -124,7 +124,7 @@ before(async () => {
       META_APP_ID: '123', META_APP_SECRET: SECRET, META_CONFIG_ID: 'CFG9', WEBHOOK_VERIFY_TOKEN: 'verify-me',
       GRAPH_BASE: `http://127.0.0.1:${MOCK_PORT}`,
       QUEUE_TICK_MS: '100', SEND_GAP_MS: '10', SCHEDULER_TICK_MS: '200', CONTAINER_POLL_MS: '50',
-      WEBHOOK_RECHECK_MS: '600', WEBHOOK_WATCH_DELAY_MS: '100',
+      WEBHOOK_RECHECK_MS: '600', WEBHOOK_WATCH_DELAY_MS: '100', FORWARD_WEBHOOKS_FILE: path.join(dataDir, 'forward.json'),
     },
     stdio: ['ignore', 'inherit', 'inherit'],
   });
@@ -418,4 +418,174 @@ test('a block reported by Instagram (368) switches automation off', async () => 
   blockSends = false;
   const logs = (await call('GET', '/api/logs')).json as { message: string }[];
   assert.ok(logs.some((l) => /temporarily blocked/i.test(l.message)));
+});
+
+test('n8n webhook: signed events for DMs, comments and replies; settings and test event', async () => {
+  const got: { headers: http.IncomingHttpHeaders; raw: string; body: any }[] = [];
+  let answer = 200;
+  const hook = http.createServer((req, res) => {
+    let raw = '';
+    req.on('data', (c) => (raw += c));
+    req.on('end', () => {
+      got.push({ headers: req.headers, raw, body: JSON.parse(raw) });
+      res.writeHead(answer).end('{}');
+    });
+  });
+  await new Promise<void>((r) => hook.listen(34803, r));
+  try {
+    await call('PUT', '/api/settings', { automation_enabled: 1, contact_hourly_limit: 10 });
+    assert.equal((await call('PUT', '/api/integrations/webhook', { url: 'ftp://nope' })).status, 400);
+    const saved = await call('PUT', '/api/integrations/webhook', { url: 'http://127.0.0.1:34803/hook' });
+    assert.equal(saved.status, 200);
+    const secret = saved.json.secret;
+    assert.match(secret, /^whsec_/);
+    assert.deepEqual(saved.json.events, ['message.received', 'comment.received', 'reply.sent', 'reply.failed']);
+
+    const t = await call('POST', '/api/integrations/webhook/test');
+    assert.equal(t.status, 200);
+    assert.equal(got.at(-1)!.body.event, 'test');
+
+    // A DM that matches the "Price" rule: one message.received, then reply.sent once the queue sends it.
+    await webhook(dm('price please', 'mid.hook1', {}, 'USER9'));
+    const inMsg = await until(() => got.find((g) => g.body.event === 'message.received'), 'message.received');
+    assert.equal(inMsg.headers['x-autopilot-signature'], 'sha256=' + crypto.createHmac('sha256', secret).update(inMsg.raw).digest('hex'));
+    assert.equal(inMsg.headers['x-autopilot-event'], 'message.received');
+    assert.equal(inMsg.body.account.username, 'myshop');
+    assert.equal(inMsg.body.data.text, 'price please');
+    assert.equal(inMsg.body.data.contact.igsid, 'USER9');
+    assert.equal(inMsg.body.data.first_message, true);
+    const sent = await until(() => got.find((g) => g.body.event === 'reply.sent'), 'reply.sent');
+    assert.equal(sent.body.data.kind, 'dm');
+    assert.equal(sent.body.data.rule.name, 'Price');
+    assert.equal(sent.body.data.contact.igsid, 'USER9');
+
+    // Comments, and only the events that are switched on.
+    await call('PUT', '/api/integrations/webhook', { url: 'http://127.0.0.1:34803/hook', events: ['comment.received'] });
+    const n = got.length;
+    await webhook({ object: 'instagram', entry: [{ id: OWN_ID, changes: [{ field: 'comments', value: { comment_id: 'CH1', text: 'link pls', from: { id: 'CU9', username: 'nisha' }, media: { id: 'MEDIA1' } } }] }] });
+    const c = await until(() => got.slice(n).find((g) => g.body.event === 'comment.received'), 'comment.received');
+    assert.equal(c.body.data.contact.username, 'nisha');
+    assert.equal(c.body.data.media_id, 'MEDIA1');
+    await new Promise((r) => setTimeout(r, 600));
+    assert.deepEqual(got.slice(n).map((g) => g.body.event), ['comment.received'], 'reply.sent is switched off');
+
+    // n8n refusing the call is recorded for the dashboard, and the secret never reaches the logs.
+    answer = 404;
+    assert.equal((await call('POST', '/api/integrations/webhook/test')).status, 400);
+    assert.equal((await call('GET', '/api/integrations/webhook')).json.last.ok, false);
+    const rotated = (await call('POST', '/api/integrations/webhook/secret')).json.secret;
+    assert.notEqual(rotated, secret);
+    const logs = JSON.stringify((await call('GET', '/api/logs')).json);
+    assert.ok(!logs.includes(secret) && !logs.includes(rotated));
+
+    await call('PUT', '/api/integrations/webhook', { url: '' });
+    const m = got.length;
+    await webhook(dm('price', 'mid.hook2', {}, 'USER10'));
+    await new Promise((r) => setTimeout(r, 600));
+    assert.equal(got.length, m, 'an empty URL turns the webhook off');
+  } finally {
+    hook.close();
+  }
+});
+
+test('one-click n8n setup: creates, publishes and connects the workflow; a second run updates it', async () => {
+  const seen: { method: string; path: string; key?: string; body: any }[] = [];
+  const workflows: Record<string, any> = {};
+  let creds: any[] = [];
+  const n8n = http.createServer((req, res) => {
+    let raw = '';
+    req.on('data', (c) => (raw += c));
+    req.on('end', () => {
+      const url = new URL(req.url!, 'http://x');
+      const body = raw ? JSON.parse(raw) : null;
+      seen.push({ method: req.method!, path: url.pathname, key: req.headers['x-n8n-api-key'] as string, body });
+      const send = (code: number, json: unknown) => { res.writeHead(code, { 'Content-Type': 'application/json' }); res.end(JSON.stringify(json)); };
+      if (url.pathname.startsWith('/webhook/')) return send(200, { message: 'Workflow was started' });
+      if (req.headers['x-n8n-api-key'] !== 'n8n-key-123') return send(401, { message: 'unauthorized' });
+      if (url.pathname === '/api/v1/workflows' && req.method === 'GET') return send(200, { data: Object.values(workflows) });
+      if (url.pathname === '/api/v1/credentials') return send(200, { data: creds, nextCursor: null });
+      if (url.pathname === '/api/v1/workflows' && req.method === 'POST') { const id = 'wf' + (Object.keys(workflows).length + 1); workflows[id] = { ...body, id }; return send(200, workflows[id]); }
+      const m = /^\/api\/v1\/workflows\/([^/]+)(\/activate)?$/.exec(url.pathname);
+      if (m && workflows[m[1]]) {
+        if (m[2]) { workflows[m[1]].active = true; return send(200, workflows[m[1]]); }
+        if (req.method === 'PUT') { workflows[m[1]] = { ...body, id: m[1] }; return send(200, workflows[m[1]]); }
+      }
+      send(404, { message: 'not found' });
+    });
+  });
+  await new Promise<void>((r) => n8n.listen(34804, r));
+  const base = 'http://127.0.0.1:34804';
+  const sheet = 'https://docs.google.com/spreadsheets/d/1y6Ksm1CVBpe2mTkLSrhOSD_jlca1M9yMhKTrh7x7jt8/edit';
+  try {
+    assert.equal((await call('POST', '/api/integrations/n8n/connect', { baseUrl: base, apiKey: 'wrong', sheetUrl: sheet })).status, 400);
+    assert.equal((await call('POST', '/api/integrations/n8n/connect', { baseUrl: base, apiKey: 'n8n-key-123', sheetUrl: 'not a sheet' })).status, 400);
+
+    // No Google credential yet: the workflow is created but not published, and the user is told what is missing.
+    const first = await call('POST', '/api/integrations/n8n/connect', { baseUrl: `${base}/home/workflows`, apiKey: 'n8n-key-123', sheetUrl: sheet });
+    assert.equal(first.status, 200);
+    assert.equal(first.json.needs, 'google');
+    assert.equal(first.json.baseUrl, base, 'address-bar paths are trimmed');
+    assert.equal(Object.keys(workflows).length, 1);
+    assert.ok(!workflows.wf1.active);
+
+    // After Google is connected in n8n, the same button updates the same workflow, publishes it and tests it.
+    creds = [{ id: 'cred9', name: 'Google Sheets account', type: 'googleSheetsOAuth2Api' }];
+    const second = await call('POST', '/api/integrations/n8n/connect', {});
+    assert.equal(second.status, 200, JSON.stringify(second.json));
+    assert.equal(second.json.published, true);
+    assert.equal(second.json.tested, true);
+    assert.equal(Object.keys(workflows).length, 1, 'updated, not duplicated');
+    const wf = workflows.wf1;
+    assert.equal(wf.active, true);
+    const sheetNode = wf.nodes.find((n: any) => n.type === 'n8n-nodes-base.googleSheets');
+    assert.deepEqual(sheetNode.credentials, { googleSheetsOAuth2Api: { id: 'cred9', name: 'Google Sheets account' } });
+    assert.equal(sheetNode.parameters.documentId.value, sheet);
+    const path = wf.nodes.find((n: any) => n.type === 'n8n-nodes-base.webhook').parameters.path;
+    assert.match(path, /^dm-autopilot-[0-9a-f]{16}$/);
+    assert.equal(second.json.webhookUrl, `${base}/webhook/${path}`);
+    assert.equal((await call('GET', '/api/integrations/webhook')).json.url, `${base}/webhook/${path}`);
+    assert.ok(seen.some((s) => s.path === `/webhook/${path}` && s.body.event === 'test'));
+    for (const k of ['id', 'active', 'tags']) assert.ok(!(k in seen.find((s) => s.method === 'POST' && s.path === '/api/v1/workflows')!.body), `${k} is read-only in n8n`);
+
+    const st = (await call('GET', '/api/integrations/n8n')).json;
+    assert.equal(st.hasApiKey, true);
+    assert.ok(!JSON.stringify(st).includes('n8n-key-123'), 'the API key is never sent back');
+    const logs = JSON.stringify((await call('GET', '/api/logs')).json);
+    assert.ok(!logs.includes('n8n-key-123'));
+
+    assert.equal((await call('POST', '/api/integrations/n8n/disconnect')).json.hasApiKey, false);
+  } finally {
+    n8n.close();
+    await call('PUT', '/api/integrations/webhook', { url: '' });
+  }
+});
+
+test('multi-client: verified webhooks are passed on to client instances unchanged, once', async () => {
+  const got: { headers: http.IncomingHttpHeaders; raw: string }[] = [];
+  const client = http.createServer((req, res) => {
+    let raw = '';
+    req.on('data', (c) => (raw += c));
+    req.on('end', () => { got.push({ headers: req.headers, raw }); res.writeHead(200).end(); });
+  });
+  await new Promise<void>((r) => client.listen(34805, r));
+  try {
+    fs.writeFileSync(path.join(dataDir, 'forward.json'), JSON.stringify(['http://127.0.0.1:34805']));
+    const payload = dm('hello from another client', 'mid.fwd1', {}, 'OTHERUSER');
+    const raw = JSON.stringify(payload);
+    assert.equal((await webhook(payload)).status, 200);
+    const f = await until(() => got[0], 'forwarded webhook');
+    assert.equal(f.raw, raw, 'body unchanged, so the signature still verifies');
+    assert.equal(f.headers['x-hub-signature-256'], 'sha256=' + crypto.createHmac('sha256', SECRET).update(raw).digest('hex'));
+    assert.equal(f.headers['x-autopilot-forwarded'], '1');
+
+    // A forged webhook is not passed on, and one that was already forwarded is not forwarded again.
+    assert.equal((await webhook(dm('x', 'mid.fwd2'), 'wrong-secret')).status, 401);
+    const sig = 'sha256=' + crypto.createHmac('sha256', SECRET).update(raw).digest('hex');
+    await fetch(APP + '/webhook', { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Hub-Signature-256': sig, 'X-Autopilot-Forwarded': '1' }, body: raw });
+    await new Promise((r) => setTimeout(r, 500));
+    assert.equal(got.length, 1);
+  } finally {
+    fs.writeFileSync(path.join(dataDir, 'forward.json'), '[]');
+    client.close();
+  }
 });

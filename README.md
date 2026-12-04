@@ -7,6 +7,9 @@ One self-hosted platform, one login, one deploy:
 - **LinkedIn** (`/linkedin/`): schedule text, image, video and poll posts to LinkedIn profiles and company pages through
   LinkedIn's official Posts API, with a queue, analytics, team members and optional AI-written drafts.
   See [LinkedIn scheduler](#linkedin-scheduler).
+- **WhatsApp** (`/whatsapp/`): auto-replies with quick-reply buttons, a shared inbox, template broadcasts with delivery
+  stats, STOP/START opt-out, and n8n in both directions, through Meta's official WhatsApp Cloud API.
+  See [WhatsApp automation](#whatsapp-automation).
 
 Sign in once with `ADMIN_PASSWORD` on the **home page** (`/`). It shows one card per mini app with live numbers, the
 content calendar for Instagram and LinkedIn, a "Needs attention" list and the next scheduled posts on all platforms:
@@ -16,6 +19,7 @@ content calendar for Instagram and LinkedIn, a "Needs attention" list and the ne
 | Instagram DM Automation | `/dm/` | Overview, automations, flows, inbox, insights, activity, settings |
 | Instagram Scheduler | `/scheduler/` | Instagram content calendar and insights |
 | LinkedIn Scheduler | `/linkedin/` | Schedule, queue, analytics, accounts, auto content, settings |
+| WhatsApp Automation | `/whatsapp/` | Overview, inbox, auto-replies, broadcasts, templates, activity, settings |
 
 Every mini app has **All apps** to go back home. Old links such as `/#inbox` still work and open the right mini app.
 
@@ -161,7 +165,138 @@ If you later obtain Advanced Access, comment webhooks start arriving and replies
 
 DM, story reply and story mention triggers arrive by webhook and are instant.
 
+### Clients on their own subdomains (one command each)
+
+To run DM Autopilot for clients, each client gets a separate instance (own container, own SQLite data, own login,
+own HTTPS subdomain) next to yours. On the server, in the app folder:
+
+```bash
+scripts/client.sh add kalyanakuri kalyanakuri.in   # -> https://kalyanakuri.zealcoder.in + a generated password
+scripts/client.sh list
+scripts/client.sh password kalyanakuri
+scripts/client.sh remove kalyanakuri [--purge]
+```
+
+Once, before the first client: add a wildcard DNS record `*.zealcoder.in` (A record) pointing at the server. The
+root domain is taken from `BASE_URL` (`insta.zealcoder.in` -> `zealcoder.in`); set `CLIENT_ROOT_DOMAIN` in `.env` to
+override it.
+
+How it fits together:
+
+- Meta sends every account's webhooks to the one callback URL of the Meta app, so the Meta dashboard keeps pointing
+  at the main instance. The main instance verifies the signature and passes the raw webhook on, unchanged, to the
+  client instances (`clients/shared/forward.json`). Each client checks the signature again and acts only on its own
+  account; an instance with no account connected stores nothing.
+- Each client instance is locked to one Instagram account (`IG_ACCOUNT_LOCK`), so a system user token that can reach
+  several clients' accounts still only ever shows that client's account there.
+- Connecting a client without App Review: the client shares their Instagram account with your business portfolio
+  (Meta Business Settings -> Partners), you assign it to your system user and connect it in the client's dashboard.
+  Serving accounts you do not manage through a self-serve login needs Advanced Access (App Review and Business
+  Verification).
+- Generated files (`docker-compose.clients.yml`, `clients/`) stay on the server and out of git. The deploy workflow
+  starts the client instances too, with the same image.
+
+### Choosing tools per client (Clients page)
+
+On your main dashboard, **Clients** (top right of the home page, at `/clients`) lists every client with a switch for
+each tool: Instagram DMs, Instagram Scheduler, LinkedIn and WhatsApp. A switch takes effect at once, without a restart.
+
+- A switched-off tool stays on the client's home page as **Locked**, with what it does and an **Unlock** button. The
+  message and contact on that page (a WhatsApp number opens a chat, an email opens a mail, or a link) are set once
+  at the top of the Clients page for all clients.
+- Locked means locked: its pages show the unlock screen, its API answers 403, and its background work (auto-replies,
+  publishing, broadcasts) pauses. Meta's webhooks keep getting a normal answer so the subscription stays healthy.
+- The client's own login cannot change this. The main instance talks to each client over the private Docker network
+  with a per-client control key that `scripts/client.sh` creates (`CONTROL_SECRET` in the client's `.env`, listed in
+  `clients/shared/clients.json`); Caddy answers `/internal/*` with 404, so it is never reachable from the internet.
+- Clients created before this existed get a control key with `scripts/client.sh sync`.
+- Creating and removing clients stays a server command (`scripts/client.sh add/remove`): doing it from the dashboard
+  would mean giving the web app control of Docker.
+- WhatsApp webhooks are passed on to client instances like Instagram's, so a client's WhatsApp number can live in your
+  Meta app. New clients also get your LinkedIn app and Anthropic key from `.env` (they can set their own in LinkedIn
+  settings); add `https://<client>.<domain>/linkedin/auth/linkedin/callback` to the LinkedIn app's redirect URLs.
+
+### One-click n8n setup
+
+Settings → **One-click n8n setup** builds the n8n side for you: paste the n8n address, an n8n API key and a Google Sheet
+link, press **Connect n8n**. The app then, through n8n's public API:
+
+1. checks the key, and finds the Google Sheets credential in n8n (`GET /api/v1/credentials`);
+2. creates the **DM Autopilot → Leads Sheet** workflow (Webhook → only new DMs/comments → append to the `Leads` tab), or
+   updates the same one on later runs, with a random webhook path so nobody can guess the URL;
+3. publishes it (`POST /api/v1/workflows/{id}/activate`), saves its Production URL as the outgoing webhook and sends a
+   test event.
+
+Once per n8n, by hand: create the API key (n8n → Settings → n8n API) and connect Google (n8n → Credentials → Google
+Sheets OAuth2; self-hosted n8n needs an OAuth client from Google Cloud with the Sheets and Drive APIs enabled and
+`https://<your-n8n>/rest/oauth2-credential/callback` as redirect URI). If no Google credential exists yet, the workflow is
+created unpublished and the card says so; press **Update n8n setup** after connecting Google. The API key is stored
+encrypted and never sent back to the browser.
+
+### Send events to n8n (outgoing webhook)
+
+DM Autopilot does the Instagram side (rules, flows, replies). To send leads on to Google Sheets, a CRM, WhatsApp or
+anything else, let it tell n8n what happens:
+
+1. In n8n add a **Webhook** node: method `POST`, respond *Immediately*. Activate the workflow and copy its **Production URL**.
+2. In DM Autopilot → **Settings → Send events to n8n**, paste the URL, pick the events and **Save webhook**, then
+   **Send test event**. The card shows the last delivery and whether n8n accepted it.
+
+Events: `message.received` (DM, story reply or mention), `comment.received`, `reply.sent` (automated or manual) and
+`reply.failed`. Each is one JSON POST (Zapier and Make work the same way):
+
+```json
+{
+  "event": "message.received",
+  "delivery": "2f1c…",
+  "created_at": "2026-11-27T06:45:00.000Z",
+  "account": { "id": "1784…", "username": "myshop" },
+  "data": {
+    "kind": "dm", "text": "price please", "mid": "aWdf…", "attachments": [], "quick_reply": null, "first_message": true,
+    "contact": { "igsid": "1234…", "username": "asha", "name": "Asha Rao", "is_new": true }
+  }
+}
+```
+
+`comment.received` has `text`, `comment_id`, `media_id`, `parent_id` and `contact`. `reply.sent` / `reply.failed` have
+`kind` (`dm`, `private_reply`, `comment_reply`), `text`, `source` (`auto` or `manual`), `rule`, `flow`, `contact`, and
+`message_id` or `error`. In n8n the payload is under `body`, e.g. `{{ $json.body.data.contact.username }}`.
+
+Headers: `X-Autopilot-Event`, `X-Autopilot-Delivery` (same id on retries, use it to de-duplicate) and
+`X-Autopilot-Signature: sha256=<HMAC-SHA256 of the raw body with the signing secret>`. Delivery runs in the background
+and never slows replies; network errors and 5xx answers are retried after 5 s and 30 s, and a failure is logged in
+Activity at most once an hour.
+
 ---
+
+### Sign in with Google (optional)
+
+Lets you (and anyone you allow) sign in with a Google account instead of typing `ADMIN_PASSWORD`.
+
+1. [Google Cloud Console](https://console.cloud.google.com/apis/credentials) → **Create credentials → OAuth client ID** → type **Web application**. If asked, set up the consent screen first (External, your email as support contact; publishing it is not needed for the basic `openid email profile` scopes).
+2. **Authorized redirect URIs**: `https://insta.zealcoder.in/auth/google/callback` (your `BASE_URL` + `/auth/google/callback`). For a client instance add `https://<client>.zealcoder.in/auth/google/callback` to the same OAuth client.
+3. In `.env`:
+   ```
+   GOOGLE_CLIENT_ID=...apps.googleusercontent.com
+   GOOGLE_CLIENT_SECRET=...
+   GOOGLE_ALLOWED_EMAILS=you@gmail.com,@zealcoder.in   # addresses and/or whole @domains
+   # GOOGLE_ONLY=true   # optional: hide the password form, Google only
+   ```
+4. Restart. The login page shows **Continue with Google**. Anyone not on the list is turned away (and you get an email about it, if email is set up). `ADMIN_PASSWORD` is still required: changing it signs everyone out, Google sessions included.
+
+### Email alerts with Resend (optional)
+
+1. On [resend.com](https://resend.com) add and verify your domain (DNS records), then create an API key.
+2. In `.env`:
+   ```
+   RESEND_API_KEY=re_...
+   MAIL_FROM=Autopilot <alerts@zealcoder.in>   # must be on the verified domain
+   ALERT_EMAIL=you@gmail.com                   # defaults to GOOGLE_ALLOWED_EMAILS
+   # SIGNIN_ALERTS=false                       # optional: no "new sign-in" emails
+   ```
+3. Restart and press **Settings → Email alerts → Send test email** in the DM app.
+
+What gets emailed: every new dashboard sign-in (method, IP, browser), 8 wrong passwords in a row, refused Google sign-ins, LinkedIn connection reminders and AI-content alerts (in addition to the chat webhook, or instead of it), and LinkedIn team invites (sent to the new member with the sign-in link and temporary password).
 
 ## Calendar and Insights
 
@@ -282,6 +417,60 @@ Every 30 seconds due posts are published with `POST /rest/posts`. Each post is c
 up to 3 times, and a post interrupted by a restart is marked failed instead of retried so it can never go out twice.
 LinkedIn tokens last about 60 days and cannot be renewed silently; a banner (and optionally a Slack/Discord message)
 warns before a connection expires.
+
+## WhatsApp automation
+
+`/whatsapp/` uses the **WhatsApp Business Cloud API** (hosted by Meta, official), so the number is never at risk of a ban
+for automation the way unofficial WhatsApp Web bots are. Everything is configured in the dashboard; nothing goes in `.env`.
+
+### 1. Set up WhatsApp in Meta
+
+1. In your Meta app (the Instagram one is fine, or a separate app) add the **WhatsApp** product and add / verify a phone
+   number. A number used here can't be logged in to the normal WhatsApp app at the same time.
+2. Business Settings > **System users**: create one, assign it the app and the WhatsApp Business Account with full
+   control, and **Generate token** with `whatsapp_business_messaging` and `whatsapp_business_management`
+   (expiry: never).
+3. Open **WhatsApp > Settings** in the dashboard and paste the **phone number ID**, **WhatsApp Business Account ID**
+   (both on the app's WhatsApp > API Setup page) and the token. **Test connection** shows the number and its quality.
+   If WhatsApp lives in a different Meta app than Instagram, also paste that app's secret.
+4. Meta app > WhatsApp > **Configuration** > Webhook: paste the **Callback URL** (`https://<domain>/whatsapp/webhook`)
+   and **Verify token** from Settings, click Verify and save, and subscribe to the **messages** field. Then click
+   **Subscribe app to WABA** in Settings.
+
+### What it does
+
+- **Auto-replies**: a welcome message for someone's first message, and keyword rules (contains / exact / any) with up
+  to 3 quick-reply buttons, `{{first_name}}` / `{{name}}` / `{{phone}}`, priority and per-person cooldown. One reply per
+  incoming message, a per-contact hourly cap so two bots can't loop, and replying by hand from the inbox pauses the bot
+  for that chat (configurable).
+- **Opt-out**: `STOP` / `UNSUBSCRIBE` marks the contact opted out (with a confirmation you can edit) and broadcasts skip
+  them; `START` subscribes them again.
+- **Inbox**: every chat with delivery ticks (sent / delivered / read / failed), manual replies, and templates when the
+  24-hour window is closed.
+- **Broadcasts**: pick an approved template, paste numbers (`number, var1, var2` per line, CSV header optional),
+  send now or schedule. Duplicate and invalid lines are dropped; a default country code (Settings) is added to 10-digit
+  numbers. Templates with media headers or variable buttons are not supported yet.
+- **Templates**: synced from WhatsApp Manager (create and edit them there; Meta reviews them).
+
+WhatsApp's rules are enforced: free-form messages only within 24 hours of the person's last message (otherwise only an
+approved template), an hourly send cap you can raise to match your messaging tier, retries for rate limits, and a send
+interrupted by a restart is marked failed instead of resent.
+
+### n8n
+
+- **Events to n8n**: set an n8n Webhook URL in WhatsApp settings. `whatsapp.message.received`, `whatsapp.reply.sent`,
+  `whatsapp.reply.failed` and `whatsapp.opt_out` are POSTed with the same signature as the Instagram webhook
+  (`X-Autopilot-Signature: sha256=<HMAC of the raw body>` with the signing secret shown there).
+- **Send from n8n**: create an API key in WhatsApp settings, then an HTTP Request node:
+
+  ```
+  POST https://<domain>/whatsapp/api/external/send
+  Authorization: Bearer wak_...
+  {"to": "919876543210", "text": "Hi"}                                   # within 24h of their last message
+  {"to": "919876543210", "template": "order_update", "language": "en_US", "params": ["Asha", "#1042"]}
+  ```
+
+  It answers `202 {"queued": true, "id": 12}`; `GET /whatsapp/api/external/status/12` (same header) gives the result.
 
 ## Day-to-day
 

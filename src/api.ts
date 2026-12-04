@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import express, { type Request, type Response } from 'express';
 import multer from 'multer';
+import { currentUser } from './auth.js';
 import sharp from 'sharp';
 import { config, PERMISSIONS } from './config.js';
 import { db, DEFAULTS, getSetting, log, opt, redact, setSetting } from './db.js';
@@ -12,6 +13,8 @@ import { automationMetrics, calendar, instagramMetrics } from './insights.js';
 import { accounts, connected, disconnect, ensureWebhooks, IgError, saveToken, selectAccount, webhookState } from './instagram.js';
 import { pollOnce } from './poller.js';
 import { enqueue, windowOpen } from './queue.js';
+import { deliverNow, HOOK_EVENTS, hookConfig, newSecret, saveHookConfig } from './outhook.js';
+import { connectN8n, disconnectN8n, n8nStatus, SetupError } from './n8nsetup.js';
 
 export const api = express.Router();
 
@@ -57,7 +60,7 @@ api.get('/status', h(() => {
       permissions: PERMISSIONS,
       verifyToken: !!config.webhookVerifyToken,
       https: config.baseUrl.startsWith('https://'),
-      webhookUrl: `${config.baseUrl}/webhook`,
+      webhookUrl: config.webhookCallbackUrl,
       redirectUri: `${config.baseUrl}/auth/instagram/callback`,
       privacyUrl: `${config.baseUrl}/privacy`,
     },
@@ -101,7 +104,7 @@ const DAY_MS = 86400_000;
 const DM_KINDS = "('dm','story_reply','story_mention')";
 
 /** Small payload the page chrome (sidebar badge, account pill, bell, limit meter) refreshes on every view. */
-api.get('/shell', h(() => {
+api.get('/shell', h((req) => {
   const now = Date.now();
   const one = (sql: string, ...args: unknown[]) => (db.prepare(sql).get(...args) as { n: number }).n;
   const on = connected();
@@ -120,6 +123,8 @@ api.get('/shell', h(() => {
     alerts,
     limit: { used: one("SELECT COUNT(*) n FROM outbox WHERE status = 'sent' AND sent_at > ?", now - 3600_000), max: opt('dm_hourly_limit') },
     automationEnabled: !!opt('automation_enabled'),
+    // The signed-in person (Google name and photo when they used Google sign-in).
+    user: currentUser(req),
   };
 }));
 
@@ -574,4 +579,49 @@ api.put('/settings', h((req) => {
     setSetting(k, Math.floor(n));
   }
   log('info', 'Settings updated');
+}));
+
+// ---------- n8n / outgoing webhook ----------
+
+function hookView() {
+  const c = hookConfig();
+  let last = null;
+  try { last = JSON.parse(getSetting('outhook_last') || 'null'); } catch { /* ignore */ }
+  return { url: c.url, secret: c.secret, events: c.events, available: HOOK_EVENTS, last };
+}
+api.get('/integrations/webhook', h(() => hookView()));
+api.put('/integrations/webhook', h((req) => {
+  const err = saveHookConfig(req.body ?? {});
+  if (err) bad(err);
+  log('info', hookConfig().url ? 'n8n webhook saved' : 'n8n webhook turned off');
+  return hookView();
+}));
+api.post('/integrations/webhook/secret', h(() => {
+  newSecret();
+  log('info', 'n8n webhook signing secret regenerated');
+  return hookView();
+}));
+api.post('/integrations/webhook/test', h(async () => {
+  const r = await deliverNow('test', {
+    message: 'Test event from DM Autopilot. If you can read this in n8n, the connection works.',
+    contact: { igsid: '0000000000', username: 'test_user', name: 'Test User' },
+  });
+  if (!r.ok) bad(`n8n did not accept the test event: ${r.error}`);
+  return { ok: true, status: r.status };
+}));
+
+// ---------- one-click n8n setup ----------
+
+api.get('/integrations/n8n', h(() => n8nStatus()));
+api.post('/integrations/n8n/connect', h(async (req) => {
+  try {
+    return await connectN8n(req.body ?? {});
+  } catch (e) {
+    if (e instanceof SetupError) bad(e.message);
+    throw e;
+  }
+}));
+api.post('/integrations/n8n/disconnect', h(() => {
+  disconnectN8n();
+  return n8nStatus();
 }));
