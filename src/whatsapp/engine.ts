@@ -8,6 +8,7 @@ import { build, cloud } from './cloud.js';
 import { emit } from './hook.js';
 import { enqueue } from './queue.js';
 import { upsertContact, waLog, waOpt } from './store.js';
+import { aiEnabled, askAi, logAiError } from './ai.js';
 
 export interface WaRule {
   id: number; name: string; enabled: number; trigger_type: 'message' | 'welcome'; match_mode: 'contains' | 'exact' | 'any';
@@ -98,12 +99,23 @@ export function handleMessage(m: any, profileName: string | null): void {
   if (contact.paused_until > now) return;
   const rules = (db.prepare('SELECT * FROM wa_rules').all() as any[]).map(parseRule);
   const rule = pickRule(rules, text, isNew);
-  if (!rule || onCooldown(rule, waId)) return;
-  if (autoRepliesLastHour(waId) >= waOpt('wa_contact_hourly_limit')) {
-    if (firstTime(`wa-contact-limit:${waId}:${Math.floor(now / 3600_000)}`)) waLog('warn', `+${waId} hit the per-contact hourly limit; automatic replies to them wait until next hour`);
+  // Nothing specific matched (no rule, or only the catch-all): the AI assistant answers from what it has learned.
+  const catchAll = !rule || (rule.trigger_type === 'message' && rule.match_mode === 'any');
+  if (catchAll && text.trim() && aiEnabled()) {
+    void answerWithAi(waId, text, contact.name, rules, rule);
     return;
   }
-  const body = renderText(rule.reply_text, { name: contact.name, wa_id: waId }).slice(0, 4096);
+  if (!rule) return;
+  sendRule(rule, waId, contact.name);
+}
+
+function sendRule(rule: WaRule, waId: string, name: string | null): void {
+  if (onCooldown(rule, waId)) return;
+  if (autoRepliesLastHour(waId) >= waOpt('wa_contact_hourly_limit')) {
+    if (firstTime(`wa-contact-limit:${waId}:${Math.floor(Date.now() / 3600_000)}`)) waLog('warn', `+${waId} hit the per-contact hourly limit; automatic replies to them wait until next hour`);
+    return;
+  }
+  const body = renderText(rule.reply_text, { name, wa_id: waId }).slice(0, 4096);
   const buttons = rule.buttons.filter(Boolean);
   enqueue({
     waId, kind: buttons.length ? 'interactive' : 'text',
@@ -111,6 +123,40 @@ export function handleMessage(m: any, profileName: string | null): void {
     preview: body, ruleId: rule.id, source: 'auto',
   });
   db.prepare('UPDATE wa_rules SET hits = hits + 1 WHERE id = ?').run(rule.id);
+}
+
+/** True when a keyword rule (not the catch-all) answers this text: such messages are already handled, nothing to learn. */
+export function ruleAnswers(text: string): boolean {
+  const rules = (db.prepare('SELECT * FROM wa_rules WHERE enabled = 1').all() as any[]).map(parseRule);
+  const r = pickRule(rules, text, false);
+  return !!r && r.match_mode !== 'any';
+}
+
+async function answerWithAi(waId: string, text: string, name: string | null, rules: WaRule[], fallback: WaRule | undefined): Promise<void> {
+  try {
+    if (autoRepliesLastHour(waId) >= waOpt('wa_contact_hourly_limit')) return;
+    const history = (db.prepare("SELECT direction, text FROM wa_messages WHERE wa_id = ? AND text IS NOT NULL AND text != '' ORDER BY created_at DESC, id DESC LIMIT 13").all(waId) as { direction: string; text: string }[])
+      .slice(1).reverse();
+    const buttons = [...new Set(rules.filter((r) => r.enabled).flatMap((r) => r.buttons).filter(Boolean))];
+    const a = await askAi(waId, text, { name, buttons, history });
+    // The owner may have stepped in while the AI was thinking.
+    const c = db.prepare('SELECT paused_until FROM wa_contacts WHERE wa_id = ?').get(waId) as { paused_until: number } | undefined;
+    if ((c?.paused_until ?? 0) > Date.now()) return;
+    if (a.confident) {
+      const body = a.reply.slice(0, 4096);
+      enqueue({
+        waId, kind: a.buttons.length ? 'interactive' : 'text',
+        payload: a.buttons.length ? build.buttons(body.slice(0, 1024), a.buttons) : build.text(body),
+        preview: body, source: 'auto',
+      });
+      return;
+    }
+  } catch (e) {
+    logAiError(waId, text, e as Error);
+    if (firstTime(`wa-ai-error:${Math.floor(Date.now() / 3600_000)}`)) waLog('warn', `AI assistant could not answer: ${redact((e as Error).message)}`);
+  }
+  // Not sure (or the AI failed): the catch-all rule, if there is one, answers as before.
+  if (fallback) sendRule(fallback, waId, name);
 }
 
 const RANK: Record<string, number> = { sent: 1, delivered: 2, read: 3 };
