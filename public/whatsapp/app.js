@@ -399,7 +399,7 @@
 
   // ---------------- settings ----------------
   async function settings() {
-    const s = await api('/settings');
+    const [s, nx] = await Promise.all([api('/settings'), api('/n8n').catch(() => null)]);
     const copyRow = (v) => `<div class="copyrow"><span class="copy">${esc(v)}</span><button class="btn small" type="button" data-copy="${esc(v)}">Copy</button></div>`;
     main.innerHTML = `<div class="grid2">
       <div class="stack">
@@ -430,8 +430,18 @@
           <div class="acts"><button class="btn wa-btn" type="submit">Save</button></div>
         </form>
         <form class="panel f" id="n8n-f"><h2>n8n</h2>
-          <p class="hint" style="margin:0"><b>Events to n8n:</b> every incoming message, sent / failed reply and opt-out is POSTed (signed) to this URL. Use the Production URL of an n8n Webhook node.</p>
+          ${nx ? `<div class="f" style="gap:10px">
+            <p class="hint" style="margin:0"><b>One-click setup:</b> creates the <b>WhatsApp Autopilot → Leads Sheet</b> workflow in your n8n, publishes it and connects it here. Running it again updates the same workflow. It uses the same n8n, API key and Google Sheet as the Instagram one-click setup; the sheet needs a tab named <code>WhatsApp</code> with headers Time | Name | Phone | New contact | Text.</p>
+            <label>n8n address<input type="url" id="nx-base" placeholder="https://n8n.example.com" value="${esc(nx.baseUrl)}"></label>
+            <label>n8n API key <span class="hint">${nx.hasApiKey ? 'Saved (encrypted, shared with Instagram). Leave empty to keep it.' : 'Stored encrypted.'}</span><input type="password" id="nx-key" autocomplete="off" placeholder="${nx.hasApiKey ? '••••••••' : 'eyJ…'}"></label>
+            <label>Google Sheet link<input type="url" id="nx-sheet" placeholder="https://docs.google.com/spreadsheets/d/…" value="${esc(nx.sheetUrl)}"></label>
+            ${nx.workflowId ? `<p class="hint" style="margin:0">Connected workflow: <a href="${esc(nx.workflowUrl)}" target="_blank" rel="noopener">open in n8n</a>${nx.credential ? ` · Google: ${esc(nx.credential.name)}` : ' · <span style="color:var(--bad)">no Google Sheets credential in n8n yet</span>'}</p>` : ''}
+            <div class="acts"><button class="btn wa-btn" type="button" id="nx-go">${nx.workflowId ? 'Update n8n setup' : 'Connect n8n'}</button>${nx.workflowId ? '<button class="btn ghost" type="button" id="nx-forget">Forget</button>' : ''}</div>
+          </div>
+          <hr class="sep">` : ''}
+          <p class="hint" style="margin:0"><b>Events to n8n:</b> the events ticked below are POSTed (signed) to this URL. One-click setup fills it in for you; or paste the Production URL of your own n8n Webhook node.</p>
           <label>n8n webhook URL<input type="url" name="hookUrl" value="${esc(s.hookUrl)}" placeholder="https://n8n.example.com/webhook/whatsapp"></label>
+          <div class="f" style="gap:6px">${(s.hookEventsAvailable || []).map((ev) => `<label class="inline"><input type="checkbox" name="ev" value="${esc(ev)}" ${(s.hookEvents || []).includes(ev) ? 'checked' : ''}> <code>${esc(ev)}</code> <span class="hint">${esc(({ 'whatsapp.message.received': 'someone sent you a WhatsApp message', 'whatsapp.reply.sent': 'an automated or manual reply went out', 'whatsapp.reply.failed': 'a reply could not be sent', 'whatsapp.opt_out': 'someone sent STOP or START' })[ev] || '')}</span></label>`).join('')}</div>
           ${s.hookSecret ? `<label><span>Signing secret <span class="muted small">(header X-Autopilot-Signature = sha256 HMAC of the body)</span></span>${copyRow(s.hookSecret)}</label>` : ''}
           ${s.hookLast ? `<p class="hint">Last delivery: ${esc(s.hookLast.event)} · ${s.hookLast.ok ? 'OK' : esc(s.hookLast.error || 'failed')} · ${esc(ago(s.hookLast.at))}</p>` : ''}
           <div class="acts"><button class="btn wa-btn" type="submit">Save</button><button class="btn" type="button" id="hook-test" ${s.hookUrl ? '' : 'disabled'}>Send test event</button>${s.hookSecret ? '<button class="btn ghost" type="button" id="hook-rot">New secret</button>' : ''}</div>
@@ -463,7 +473,28 @@
       await save({ automation: f.automation.checked, markRead: f.markRead.checked, humanPauseMin: Number(f.humanPauseMin.value), contactHourlyLimit: Number(f.contactHourlyLimit.value), hourlyLimit: Number(f.hourlyLimit.value), defaultCc: f.defaultCc.value.trim(), stopReply: f.stopReply.value });
       loadStatus();
     });
-    $('#n8n-f').onsubmit = run(async (e) => { e.preventDefault(); await save({ hookUrl: e.target.hookUrl.value.trim() }); settings(); });
+    $('#n8n-f').onsubmit = run(async (e) => {
+      e.preventDefault();
+      await save({ hookUrl: e.target.hookUrl.value.trim(), hookEvents: [...e.target.querySelectorAll('input[name=ev]:checked')].map((i) => i.value) });
+      settings();
+    });
+    if ($('#nx-go')) $('#nx-go').onclick = run(async () => {
+      const btn = $('#nx-go');
+      btn.disabled = true;
+      btn.textContent = 'Setting up n8n…';
+      try {
+        const r = await api('/n8n/connect', { method: 'POST', body: { baseUrl: $('#nx-base').value.trim(), apiKey: $('#nx-key').value.trim() || undefined, sheetUrl: $('#nx-sheet').value.trim() } });
+        if (r.needs === 'google') toast('Workflow created. Connect Google Sheets once in n8n (Credentials), then press Update n8n setup.', true);
+        else toast(r.tested ? 'n8n connected: workflow published and test event delivered' : `Workflow published, but the test event failed: ${r.testError}`, !r.tested);
+      } finally {
+        settings();
+      }
+    });
+    if ($('#nx-forget')) $('#nx-forget').onclick = run(async () => {
+      if (!confirm('Forget the link to the WhatsApp workflow? The workflow in n8n stays as it is.')) return;
+      await api('/n8n/disconnect', { method: 'POST' });
+      settings();
+    });
     $('#hook-test').onclick = run(async () => { const r = await api('/settings/hook-test', { method: 'POST' }); toast(r.ok ? 'n8n got the test event' : `n8n did not accept it: ${r.error}`, !r.ok); });
     if ($('#hook-rot')) $('#hook-rot').onclick = run(async () => { if (!confirm('Make a new signing secret? Update it in n8n afterwards.')) return; await api('/settings/hook-secret', { method: 'POST' }); settings(); });
     $('#key').onclick = run(async () => {

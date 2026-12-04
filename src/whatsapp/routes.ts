@@ -12,7 +12,8 @@ import { db, delSetting, getSetting, log, redact, setSetting } from '../db.js';
 import { forward } from '../webhook.js';
 import { build, cloud, WaError } from './cloud.js';
 import { handleChange, parseRule } from './engine.js';
-import { deliverTest, hookConfig, newHookSecret, saveHookUrl } from './hook.js';
+import { deliverTest, hookConfig, newHookSecret, saveHookEvents, saveHookUrl, WA_EVENTS } from './hook.js';
+import { connectN8n, disconnectN8n, n8nStatus, SetupError, WHATSAPP_PROFILE } from '../n8nsetup.js';
 import { enqueue, startQueue, stopQueue, tick, windowOpen } from './queue.js';
 import {
   apiKeyMatches, configured, newApiKey, normalizePhone, phoneId, prune, setWaAppSecret, setWaToken, upsertContact,
@@ -115,7 +116,7 @@ function settingsView() {
     stopReply: getSetting('wa_stop_reply', "You've been unsubscribed and won't get broadcasts from us. Reply START to subscribe again."),
     automation: !!waOpt('wa_automation_enabled'), markRead: !!waOpt('wa_mark_read'),
     humanPauseMin: waOpt('wa_human_pause_min'), contactHourlyLimit: waOpt('wa_contact_hourly_limit'), hourlyLimit: waOpt('wa_hourly_limit'),
-    hookUrl: hook.url, hookSecret: hook.secret, hookLast,
+    hookUrl: hook.url, hookSecret: hook.secret, hookLast, hookEvents: hook.events, hookEventsAvailable: WA_EVENTS,
     apiKeySet: !!getSetting('wa_api_key'), sendUrl: `${config.baseUrl}/whatsapp/api/external/send`,
   };
 }
@@ -259,6 +260,10 @@ export function createWhatsAppApp(opts: { isLoggedIn: (req: Request) => boolean 
       const err = saveHookUrl(b.hookUrl);
       if (err) return bad(res, err);
     }
+    if (b.hookEvents !== undefined) {
+      const err = saveHookEvents(b.hookEvents);
+      if (err) return bad(res, err);
+    }
     res.json(settingsView());
   });
   app.post('/api/settings/test', async (_req, res) => {
@@ -285,6 +290,25 @@ export function createWhatsAppApp(opts: { isLoggedIn: (req: Request) => boolean 
   app.post('/api/settings/api-key', (_req, res) => void res.json({ key: newApiKey() }));
   app.post('/api/settings/hook-secret', (_req, res) => void res.json({ secret: newHookSecret() }));
   app.post('/api/settings/hook-test', async (_req, res) => void res.json(await deliverTest()));
+
+  // One-click n8n setup: builds "WhatsApp Autopilot → Leads Sheet" in n8n (same n8n, key and sheet as the Instagram one).
+  app.get('/api/n8n', (_req, res) => void res.json(n8nStatus(WHATSAPP_PROFILE)));
+  app.post('/api/n8n/connect', async (req, res) => {
+    try {
+      res.json(await connectN8n(req.body ?? {}, WHATSAPP_PROFILE, {
+        saveUrl: (url) => saveHookUrl(url),
+        test: () => deliverTest(),
+      }));
+    } catch (e) {
+      if (e instanceof SetupError) return bad(res, e.message);
+      waLog('error', `n8n setup failed: ${redact((e as Error).message)}`);
+      bad(res, 'n8n setup failed', 500);
+    }
+  });
+  app.post('/api/n8n/disconnect', (_req, res) => {
+    disconnectN8n(WHATSAPP_PROFILE);
+    res.json(n8nStatus(WHATSAPP_PROFILE));
+  });
 
   // rules
   app.get('/api/rules', (_req, res) => void res.json((db.prepare('SELECT * FROM wa_rules ORDER BY priority DESC, id').all() as any[]).map(parseRule)));
