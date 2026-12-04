@@ -64,6 +64,9 @@ jobs:
             # Client instances (scripts/client.sh) live in docker-compose.clients.yml; without it --remove-orphans would stop them.
             FILES="-f docker-compose.yml"
             [ -f docker-compose.clients.yml ] && FILES="$FILES -f docker-compose.clients.yml"
+            # Server-only override (not in git): host Caddy on :3020, repo caddy disabled, existing data volume.
+            # Naming files with -f skips Compose's automatic override loading, so add it explicitly (last, so it wins).
+            [ -f docker-compose.override.yml ] && FILES="$FILES -f docker-compose.override.yml"
             mkdir -p clients/shared/caddy
             $DC $FILES up -d --build --remove-orphans
             docker image prune -f
