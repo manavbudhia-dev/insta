@@ -271,7 +271,7 @@
   const greeting = () => (hour() < 12 ? 'Good morning' : hour() < 18 ? 'Good afternoon' : 'Good evening');
   const firstName = () => {
     const a = chrome?.account;
-    const n = (a?.name || '').trim().split(/\s+/)[0] || a?.username || '';
+    const n = (chrome?.user?.name || '').trim().split(/\s+/)[0] || (a?.name || '').trim().split(/\s+/)[0] || a?.username || '';
     return n ? n.charAt(0).toUpperCase() + n.slice(1) : 'there';
   };
 
@@ -282,6 +282,8 @@
     const icon = currentView === 'overview' ? (h >= 6 && h < 18 ? 'sun' : 'moon') : pg.icon;
     const tone = currentView === 'overview' ? (icon === 'sun' ? 'sun' : 'moon') : '';
     const initial = firstName().charAt(0).toUpperCase();
+    // Google profile photo of whoever signed in; otherwise the connected Instagram account's picture.
+    const photo = chrome?.user?.picture || a?.picture;
     $('#topbar').innerHTML = `
       <div class="tile-ico ${tone}">${ic(icon)}</div>
       <div class="titles"><h1>${esc(pg.title())}</h1><p>${esc(pg.sub)}</p></div>
@@ -289,7 +291,7 @@
         ${a ? `<button class="acct" id="acct" data-pop type="button" aria-haspopup="menu">${IG('ig')}<span class="who"><b>@${esc(a.username)}</b><span>Connected</span></span>${ic('down')}</button>`
           : `<button class="acct" id="acct" data-pop type="button">${IG('ig')}<span class="who"><b>Instagram</b><span class="off">Not connected</span></span>${ic('down')}</button>`}
         <button class="icon-btn" id="bell" type="button" aria-label="Notifications">${ic('bell')}${chrome?.alerts ? '<i class="dot-alert"></i>' : ''}</button>
-        <button class="avatar" id="me" data-pop type="button" aria-label="Account menu">${a?.picture ? `<img src="${esc(a.picture)}" alt="">` : esc(initial)}</button>
+        <button class="avatar" id="me" data-pop type="button" aria-label="Account menu" title="${esc(chrome?.user?.email || '')}">${photo ? `<img src="${esc(photo)}" alt="" referrerpolicy="no-referrer">` : esc(initial)}</button>
       </div>`;
     $('#acct').onclick = (e) => accountMenu(e.currentTarget);
     $('#bell').onclick = run(showAlerts);

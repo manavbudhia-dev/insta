@@ -5,7 +5,7 @@ import { assertConfig, config, googleConfigured } from './config.js';
 import { api } from './api.js';
 import { appEnabled, appsView, controlRouter, lastActivity, type AppId } from './apps.js';
 import { clientsAvailable, clientsRouter } from './clients.js';
-import { checkToken, endSession, isLoggedIn, login, logout, makeToken, passwordLoginEnabled, requireLogin } from './auth.js';
+import { checkToken, currentUser, endSession, isLoggedIn, login, logout, makeToken, passwordLoginEnabled, requireLogin } from './auth.js';
 import { googleRouter } from './google.js';
 import { alertRecipients, mailConfigured, notifyOwner, sendMail } from './mail.js';
 import { createLinkedInApp } from './linkedin/server.js';
@@ -108,6 +108,8 @@ app.use('/api', sameOrigin);
 // Mounted before the platform's JSON parser: its media upload streams the raw request body.
 const linkedin = createLinkedInApp({
   isOwner: isLoggedIn, endOwnerSession: endSession, enabled: () => appEnabled('linkedin'),
+  // The owner shows up in the LinkedIn section under their Google name and photo.
+  ownerProfile: (req: express.Request) => currentUser(req),
   // Connection reminders and AI-content alerts also go to the owner by email; invites are emailed to new members.
   notifier: {
     enabled: () => mailConfigured() && alertRecipients().length > 0,
@@ -131,7 +133,10 @@ app.use(express.json({ limit: '1mb' }));
 app.post('/api/login', login);
 app.post('/api/logout', logout);
 // The login forms read which sign-in methods this server offers.
-app.get('/api/session', (req, res) => void res.json({ loggedIn: isLoggedIn(req), google: googleConfigured(), password: passwordLoginEnabled() }));
+app.get('/api/session', (req, res) => {
+  const user = currentUser(req);
+  res.json({ loggedIn: !!user, google: googleConfigured(), password: passwordLoginEnabled(), ...(user ? { user } : {}) });
+});
 app.use('/auth/google', googleRouter);
 
 // Email (Resend): whether it is set up, and a test message to the alert address.

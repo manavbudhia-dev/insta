@@ -7,7 +7,7 @@
  */
 import crypto from 'node:crypto';
 import express, { type Request, type Response } from 'express';
-import { checkToken, makeToken, startSession } from './auth.js';
+import { checkToken, makeToken, safePicture, startSession } from './auth.js';
 import { config, googleConfigured } from './config.js';
 import { log, redact } from './db.js';
 import { notifyOwner } from './mail.js';
@@ -138,7 +138,8 @@ googleRouter.get('/callback', async (req: Request, res: Response) => {
       return fail(`${email} is not allowed to sign in here.`);
     }
 
-    startSession(req, res, { method: 'google', email });
+    const name = typeof c.name === 'string' ? c.name.trim() : typeof c.given_name === 'string' ? c.given_name.trim() : '';
+    startSession(req, res, { method: 'google', email, name: name || undefined, picture: safePicture(c.picture) });
     res.redirect(safeNext(saved.next));
   } catch (e) {
     log('error', `Google sign-in failed: ${redact((e as Error).message)}`);

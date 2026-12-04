@@ -104,7 +104,7 @@ test('the Google link uses PKCE, a signed state, and the right redirect URI', as
 
 test('an allowed Google account is signed in, sent to "next", and the owner gets a sign-in email', async () => {
   const { to, cookie } = await begin('/linkedin/');
-  idClaims = claimsFor(to, 'Owner@Gmail.com');
+  idClaims = claimsFor(to, 'Owner@Gmail.com', { name: 'Manav Budhia', picture: 'https://lh3.googleusercontent.com/a/photo123=s96-c' });
   mails.length = 0;
   const r = await callback(to, cookie);
   assert.equal(r.status, 302);
@@ -114,9 +114,16 @@ test('an allowed Google account is signed in, sent to "next", and the owner gets
   assert.equal(tokenRequests.at(-1)!.get('redirect_uri'), `${APP}/auth/google/callback`);
   const s = await (await fetch(APP + '/api/session', { headers: { cookie: sid! } })).json();
   assert.equal(s.loggedIn, true);
-  // The LinkedIn section treats the dashboard owner as its admin.
+  // Google name and profile photo come along with the session.
+  assert.deepEqual(s.user, { method: 'google', email: 'owner@gmail.com', name: 'Manav Budhia', picture: 'https://lh3.googleusercontent.com/a/photo123=s96-c' });
+  const shell = await (await fetch(APP + '/api/shell', { headers: { cookie: sid! } })).json();
+  assert.equal(shell.user.picture, 'https://lh3.googleusercontent.com/a/photo123=s96-c');
+  // The LinkedIn section treats the dashboard owner as its admin, under their Google name.
   const me = await fetch(APP + '/linkedin/api/me', { headers: { cookie: sid! } });
   assert.equal(me.status, 200);
+  const mj = await me.json();
+  assert.equal(mj.name, 'Manav Budhia');
+  assert.equal(mj.picture, 'https://lh3.googleusercontent.com/a/photo123=s96-c');
 
   const m = await until(() => mails.find((x) => /New sign-in/.test(x.body.subject)), 'sign-in email');
   assert.deepEqual(m.body.to, ['alerts@zealcoder.in']);
@@ -125,12 +132,16 @@ test('an allowed Google account is signed in, sent to "next", and the owner gets
   assert.ok(m.headers['idempotency-key']);
 });
 
-test('a whole allowed domain works', async () => {
+test('a whole allowed domain works; a photo from any other host is dropped', async () => {
   const { to, cookie } = await begin();
-  idClaims = claimsFor(to, 'team@zealcoder.in');
+  idClaims = claimsFor(to, 'team@zealcoder.in', { picture: 'https://evil.example/track.png' });
   const r = await callback(to, cookie);
   assert.equal(r.headers.get('location'), '/');
-  assert.ok(cookiesOf(r).some((c) => c.startsWith('sid=') && c.length > 4));
+  const sid = cookiesOf(r).find((c) => c.startsWith('sid=') && c.length > 4);
+  assert.ok(sid);
+  const s = await (await fetch(APP + '/api/session', { headers: { cookie: sid! } })).json();
+  assert.equal(s.user.picture, null);
+  assert.equal(s.user.name, null);
 });
 
 test('an account that is not allowed is refused, and the owner is told', async () => {
@@ -169,6 +180,12 @@ test('"next" can only point inside the app', async () => {
   idClaims = claimsFor(to, 'owner@gmail.com');
   const r = await callback(to, cookie);
   assert.equal(r.headers.get('location'), '/');
+});
+
+test('a password session has no Google profile', async () => {
+  const sid = await passwordSession();
+  const s = await (await fetch(APP + '/api/session', { headers: { cookie: sid } })).json();
+  assert.deepEqual(s.user, { method: 'password', email: null, name: null, picture: null });
 });
 
 async function passwordSession(): Promise<string> {

@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import express, { type Request, type Response } from 'express';
 import multer from 'multer';
+import { currentUser } from './auth.js';
 import sharp from 'sharp';
 import { config, PERMISSIONS } from './config.js';
 import { db, DEFAULTS, getSetting, log, opt, redact, setSetting } from './db.js';
@@ -103,7 +104,7 @@ const DAY_MS = 86400_000;
 const DM_KINDS = "('dm','story_reply','story_mention')";
 
 /** Small payload the page chrome (sidebar badge, account pill, bell, limit meter) refreshes on every view. */
-api.get('/shell', h(() => {
+api.get('/shell', h((req) => {
   const now = Date.now();
   const one = (sql: string, ...args: unknown[]) => (db.prepare(sql).get(...args) as { n: number }).n;
   const on = connected();
@@ -122,6 +123,8 @@ api.get('/shell', h(() => {
     alerts,
     limit: { used: one("SELECT COUNT(*) n FROM outbox WHERE status = 'sent' AND sent_at > ?", now - 3600_000), max: opt('dm_hourly_limit') },
     automationEnabled: !!opt('automation_enabled'),
+    // The signed-in person (Google name and photo when they used Google sign-in).
+    user: currentUser(req),
   };
 }));
 

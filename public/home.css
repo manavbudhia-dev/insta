@@ -61,7 +61,16 @@ svg.i { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-widt
 /* hub */
 .hub { max-width: 1180px; margin: 0 auto; padding: 22px 24px 48px; }
 .top { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
-.top-acts { display: flex; gap: 8px; }
+.top-acts { display: flex; gap: 8px; align-items: center; }
+.me { display: flex; align-items: center; gap: 10px; padding: 4px 12px 4px 4px; border: 1px solid var(--line-2); border-radius: 999px; }
+.me[hidden] { display: none; }
+.me img, .me-initial { width: 32px; height: 32px; border-radius: 50%; object-fit: cover; flex: none; }
+.me img[hidden], .me-initial:empty { display: none; }
+.me-initial { display: grid; place-items: center; background: linear-gradient(135deg, #5b4bdb, #3b3fb0); color: #fff; font-weight: 650; }
+.me-text { display: grid; line-height: 1.2; font-size: 13px; }
+.me-text span { color: var(--muted, #8a8fa8); font-size: 12px; }
+.me-text span:empty { display: none; }
+@media (max-width: 640px) { .me-text { display: none; } .me { padding: 0; border: 0; } }
 .hello { margin: 34px 0 22px; }
 .hello h1 { font-size: 30px; }
 .hello p { margin: 6px 0 0; }

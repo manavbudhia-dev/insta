@@ -399,9 +399,31 @@
       <div class="app-foot"><span class="note">${esc(a.note || '')}</span><span class="open">Open ${ic('arrow')}</span></div>
     </a>`;
 
+  // The signed-in person: Google photo, name and email when they used Google; nothing for a password session.
+  function showMe(u) {
+    const name = (u?.name || '').trim();
+    $('#me').hidden = !(u && (u.picture || name || u.email));
+    if ($('#me').hidden) return '';
+    const img = $('#me-photo');
+    $('#me-initial').textContent = '';
+    if (u.picture) {
+      img.src = u.picture;
+      img.hidden = false;
+      img.onerror = () => { img.hidden = true; $('#me-initial').textContent = (name || u.email || '?').charAt(0).toUpperCase(); };
+    } else {
+      img.hidden = true;
+      $('#me-initial').textContent = (name || u.email || '?').charAt(0).toUpperCase();
+    }
+    $('#me-name').textContent = name || u.email;
+    $('#me-email').textContent = name ? u.email || '' : '';
+    $('#me').title = u.email || '';
+    return name.split(/\s+/)[0];
+  }
+
   async function render() {
     const hr = new Date().getHours();
-    $('#hello').textContent = `${hr < 12 ? 'Good morning' : hr < 18 ? 'Good afternoon' : 'Good evening'} 👋`;
+    const first = showMe((await safe(get('/api/session')))?.user);
+    $('#hello').textContent = `${hr < 12 ? 'Good morning' : hr < 18 ? 'Good afternoon' : 'Good evening'}${first ? `, ${first}` : ''} 👋`;
     const tz = -new Date().getTimezoneOffset();
     const when = (id, p) => (on(id) ? safe(get(p)) : Promise.resolve(null));
     const [shell, ov, igPosts, liPosts, liAcc, liStatus, wa] = await Promise.all([
