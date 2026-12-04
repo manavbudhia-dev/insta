@@ -80,8 +80,23 @@
   }
 
   // ---------------- overview ----------------
+  function usageCard(u) {
+    if (!u) return '';
+    const p = u.service.percent;
+    const color = p >= 90 ? 'var(--bad)' : p >= 70 ? 'var(--warn)' : 'var(--wa)';
+    const inr = (n) => '₹' + Number(n || 0).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+    const cat = (k, label) => { const c = u.byCategory[k]; return `<div class="kpi"><b>${num(c.delivered + c.sent)}</b><span>${label}${u.billable[k] ? ` · ${inr(u.cost[k])}` : ''}</span></div>`; };
+    return `<div class="panel"><div class="panel-head"><div><h2>Free messages this month</h2>
+        <p class="hint">Meta gives <b>${num(u.free)} free service messages</b> per number every month: replies inside the 24-hour window (auto-replies, AI, your own). Messages customers send you are always free. Templates are charged separately. ${u.testNumber ? '<b>You are on Meta\'s test number, so nothing is billed yet.</b>' : ''}</p></div>
+        <span class="muted small">${esc(u.month)}</span></div>
+      <div style="display:flex;align-items:baseline;gap:10px;flex-wrap:wrap"><b style="font-size:28px">${num(u.service.used)}</b><span class="muted">of ${num(u.free)} used · <b>${num(u.service.remaining)} left</b>${u.service.used ? ` · on pace for ~${num(u.service.projected)} this month` : ''}</span></div>
+      <div style="height:10px;border-radius:99px;background:var(--raise);overflow:hidden;margin:10px 0 14px" role="progressbar" aria-valuenow="${p}" aria-valuemin="0" aria-valuemax="100" aria-label="Free service messages used"><div style="height:100%;width:${p}%;background:${color}"></div></div>
+      <div class="kpis">${cat('service', 'Service replies')}${cat('utility', 'Utility templates')}${cat('marketing', 'Marketing templates')}${cat('authentication', 'Authentication')}</div>
+      <p class="hint" style="margin:12px 0 0">Estimated cost this month: <b>${inr(u.totalCost)}</b> + GST (Meta's India rates: marketing ${inr(u.rates.marketing)}, utility ${inr(u.rates.utility)}, service after the free ${num(u.free)} ${inr(u.rates.service)} per message). ${num(u.received)} messages received from customers (free).</p></div>`;
+  }
+
   async function overview() {
-    const s = await loadStatus();
+    const [s, u] = await Promise.all([loadStatus(), api('/usage').catch(() => null)]);
     const setup = !s.configured
       ? `<div class="panel"><h2>Connect your WhatsApp number</h2>
           <p class="hint">Uses Meta's official WhatsApp Cloud API, so there's no risk of the number getting banned for automation.</p>
@@ -96,6 +111,7 @@
     const lastHook = s.lastWebhookAt ? `Last webhook ${ago(s.lastWebhookAt)}` : 'No webhook received yet';
     main.innerHTML = `<div class="stack">
       ${setup}
+      ${s.configured ? usageCard(u) : ''}
       <div class="kpis">
         <div class="kpi"><b>${num(s.received7d)}</b><span>Messages received (7 days)</span></div>
         <div class="kpi"><b>${num(s.autoSent7d)}</b><span>Auto-replies sent (7 days)</span></div>
@@ -366,19 +382,69 @@
 
   // ---------------- templates ----------------
   async function templates() {
-    const { templates: list, syncedAt } = await api('/templates');
+    const [{ templates: list, syncedAt }, demo] = await Promise.all([api('/templates'), api('/templates/demo').catch(() => [])]);
     const tag = (s) => `<span class="tag ${s === 'APPROVED' ? 'ok' : s === 'REJECTED' || s === 'DISABLED' ? 'bad' : 'warn'}">${esc(s.toLowerCase())}</span>`;
-    main.innerHTML = `<div class="panel"><div class="panel-head"><div><h2>Message templates</h2><p class="hint">Create and edit templates in WhatsApp Manager; Meta reviews them. Templates are the only way to start a chat or write after 24 hours. ${syncedAt ? `Last synced ${esc(ago(syncedAt))}.` : ''}</p></div>
-      <div class="acts"><button class="btn" id="tsend" type="button">Send to a number</button><button class="btn wa-btn" id="sync" type="button">Sync from WhatsApp</button></div></div>
-      ${list.length ? `<div class="tbl"><table><thead><tr><th>Name</th><th>Status</th><th>Category</th><th>Body</th><th>Variables</th></tr></thead><tbody>
-        ${list.map((t) => `<tr><td><b>${esc(t.name)}</b><div class="muted small">${esc(t.language)}${t.header_type ? ` · ${esc(t.header_type.toLowerCase())} header` : ''}</div></td><td>${tag(t.status)}</td><td class="small">${esc((t.category || '').toLowerCase())}</td><td class="small" style="white-space:pre-wrap;max-width:420px">${esc(t.body)}</td><td>${t.params}</td></tr>`).join('')}
-      </tbody></table></div>` : '<div class="empty">No templates synced yet.</div>'}</div>`;
+    const catTag = (c) => `<span class="tag ${c === 'MARKETING' ? 'warn' : c === 'UTILITY' ? 'ok' : ''}">${esc((c || '').toLowerCase())}</span>`;
+    const missing = demo.filter((d) => !d.exists).length;
+    main.innerHTML = `<div class="stack">
+      <div class="panel"><div class="panel-head"><div><h2>Kinds of automation</h2><p class="hint">What each message type is for and what it costs.</p></div></div>
+        <div class="list">
+          <div class="row"><span class="dot wa">💬</span><span class="txt"><b style="white-space:normal">Free chat (service)</b><span style="white-space:normal">Replies within 24 hours of the customer's last message: auto-replies, the AI assistant and your own replies. First ${'1,000'} a month free. Set up in <a href="#rules">Auto-replies</a> and <a href="#ai">AI Assistant</a>.</span></span></div>
+          <div class="row"><span class="dot wa">🧾</span><span class="txt"><b style="white-space:normal">Utility templates</b><span style="white-space:normal">Updates about something the customer did: order shipped, appointment reminder, payment due. Cheap (about ₹0.12 each). Send from <a href="#broadcasts">Broadcasts</a>, n8n or the API.</span></span></div>
+          <div class="row"><span class="dot warn">📣</span><span class="txt"><b style="white-space:normal">Marketing templates</b><span style="white-space:normal">Offers, launches, win-back messages. About ₹0.86 each; only to people who agreed to hear from you. Customers can reply STOP.</span></span></div>
+        </div></div>
+      <div class="panel"><div class="panel-head"><div><h2>Demo templates</h2><p class="hint">One click submits these to Meta for review (usually approved in minutes). Then try them from <b>Send to a number</b> or a broadcast; the buttons lead into your auto-replies.</p></div>
+        <button class="btn wa-btn" id="demo" type="button" ${missing ? '' : 'disabled'}>${missing ? `Add ${missing} demo template${missing === 1 ? '' : 's'}` : 'All demo templates added'}</button></div>
+        <div class="list">${demo.map((d) => `<div class="row"><span class="dot ${d.category === 'MARKETING' ? 'warn' : 'wa'}">${d.category === 'MARKETING' ? '📣' : '🧾'}</span><span class="txt"><b style="white-space:normal">${esc(d.use)}</b><span style="white-space:normal">${esc(d.body)}${d.buttons.length ? ' · ' + d.buttons.map((b) => '▢ ' + esc(b)).join(' ') : ''}</span><span>Broadcast line: <code>${esc(d.sample)}</code></span></span><span class="acts">${d.exists ? '<span class="tag ok">added</span>' : ''}</span></div>`).join('')}</div></div>
+      <div class="panel"><div class="panel-head"><div><h2>Message templates</h2><p class="hint">Templates are the only way to start a chat or write after 24 hours. Meta reviews each one. ${syncedAt ? `Last synced ${esc(ago(syncedAt))}.` : ''}</p></div>
+        <div class="acts"><button class="btn" id="tsend" type="button">Send to a number</button><button class="btn" id="sync" type="button">Sync from WhatsApp</button><button class="btn wa-btn" id="tnew" type="button">New template</button></div></div>
+      ${list.length ? `<div class="tbl"><table><thead><tr><th>Name</th><th>Status</th><th>Category</th><th>Body</th><th>Variables</th><th></th></tr></thead><tbody>
+        ${list.map((t) => `<tr><td><b>${esc(t.name)}</b><div class="muted small">${esc(t.language)}${t.header_type ? ` · ${esc(t.header_type.toLowerCase())} header` : ''}</div></td><td>${tag(t.status)}</td><td class="small">${catTag(t.category)}</td><td class="small" style="white-space:pre-wrap;max-width:420px">${esc(t.body)}${t.buttons.length ? `<div class="muted">${t.buttons.map((b) => '▢ ' + esc(b.text)).join(' ')}</div>` : ''}</td><td>${t.params}</td><td>${t.name === 'hello_world' ? '' : `<button class="btn small danger" type="button" data-tdel="${esc(t.name)}">Delete</button>`}</td></tr>`).join('')}
+      </tbody></table></div>` : '<div class="empty">No templates synced yet.</div>'}</div></div>`;
     $('#sync').onclick = run(async () => {
       $('#sync').disabled = true;
       try { const r = await api('/templates/sync', { method: 'POST' }); toast(`Synced ${r.count} template${r.count === 1 ? '' : 's'}`); } finally { $('#sync').disabled = false; }
       templates();
     });
     $('#tsend').onclick = newChat;
+    $('#demo').onclick = run(async () => {
+      $('#demo').disabled = true;
+      $('#demo').textContent = 'Submitting to Meta…';
+      try {
+        const r = await api('/templates/demo', { method: 'POST' });
+        toast(r.failed.length ? `${r.created.length} submitted, ${r.failed.length} failed: ${r.failed[0].name}: ${r.failed[0].error}` : `${r.created.length} demo template${r.created.length === 1 ? '' : 's'} submitted for review`, !!r.failed.length);
+      } finally {
+        templates();
+      }
+    });
+    $$('[data-tdel]').forEach((b) => (b.onclick = run(async () => {
+      if (!confirm(`Delete template "${b.dataset.tdel}" from WhatsApp? Meta does not let you reuse the name for 30 days.`)) return;
+      await api(`/templates/${encodeURIComponent(b.dataset.tdel)}`, { method: 'DELETE' });
+      toast('Template deleted');
+      templates();
+    })));
+    $('#tnew').onclick = () => modal(`<h2>New template</h2><form class="f" id="tf">
+        <div class="two"><label>Name<input type="text" name="name" required maxlength="512" placeholder="order_update" pattern="[a-z0-9_]+"><span class="hint">lowercase, numbers, _</span></label>
+          <label>Category<select name="category"><option value="UTILITY">Utility (updates, reminders)</option><option value="MARKETING">Marketing (offers, news)</option></select></label></div>
+        <div class="two"><label>Language<select name="language"><option value="en_US">English (US)</option><option value="en">English</option><option value="en_GB">English (UK)</option><option value="hi">Hindi</option></select></label>
+          <label>Header <span class="muted small">(optional)</span><input type="text" name="header" maxlength="60" placeholder="Order update"></label></div>
+        <label>Body<textarea name="body" required maxlength="1024" placeholder="Hi {{1}}, your order {{2}} is on its way!"></textarea><span class="hint">Use {{1}}, {{2}}… for parts that change per customer.</span></label>
+        <label>Sample values <span class="muted small">(one per variable, comma separated: Meta needs them for review)</span><input type="text" name="examples" placeholder="Asha, #1042"></label>
+        <label>Footer <span class="muted small">(optional)</span><input type="text" name="footer" maxlength="60" placeholder="Reply STOP to unsubscribe"></label>
+        <label><span>Quick-reply buttons <span class="muted small">(optional, up to 3)</span></span><div class="three">${[0, 1, 2].map((i) => `<input type="text" name="b${i}" maxlength="25" placeholder="Button ${i + 1}">`).join('')}</div></label>
+        <div class="acts"><button class="btn wa-btn" type="submit">Submit to Meta</button><button class="btn ghost" type="button" data-close>Cancel</button></div></form>`, (root, close) => {
+      $('#tf', root).onsubmit = run(async (e) => {
+        e.preventDefault();
+        const f = e.target;
+        const r = await api('/templates', { method: 'POST', body: {
+          name: f.name.value, category: f.category.value, language: f.language.value, header: f.header.value, body: f.body.value,
+          examples: f.examples.value, footer: f.footer.value, buttons: [f.b0.value, f.b1.value, f.b2.value].map((x) => x.trim()).filter(Boolean),
+        } });
+        close();
+        toast(`Submitted for review (${String(r.status).toLowerCase()})`);
+        templates();
+      });
+    });
   }
 
   // ---------------- activity ----------------
