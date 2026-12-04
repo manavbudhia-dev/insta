@@ -33,7 +33,7 @@ export class WaError extends Error {
 
 type Params = Record<string, string | number | undefined>;
 
-async function request<T = any>(method: 'GET' | 'POST', path: string, opts: { query?: Params; body?: unknown } = {}): Promise<T> {
+async function request<T = any>(method: 'GET' | 'POST' | 'DELETE', path: string, opts: { query?: Params; body?: unknown } = {}): Promise<T> {
   const token = waToken();
   if (!token) throw new WaError('WhatsApp is not connected: add the access token in Settings', 400);
   const url = new URL(`${config.graphBase}/${config.graphVersion}${path}`);
@@ -104,6 +104,10 @@ export const cloud = {
 
   /** Points this WhatsApp Business Account's webhooks at the Meta app that owns the token. */
   subscribeApp: () => request<{ success?: boolean }>('POST', `/${needWaba()}/subscribed_apps`),
+
+  /** Submits a new message template for Meta's review. Returns its id and first status (often PENDING). */
+  createTemplate: (body: Record<string, unknown>) => request<{ id: string; status?: string; category?: string }>('POST', `/${needWaba()}/message_templates`, { body }),
+  deleteTemplate: (name: string) => request<{ success?: boolean }>('DELETE', `/${needWaba()}/message_templates`, { query: { name } }),
 
   async templates(): Promise<any[]> {
     const out: any[] = [];

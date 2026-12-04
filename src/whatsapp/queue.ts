@@ -3,6 +3,7 @@
  * so rate limits, the 24-hour rule and retries are handled in one place. Also starts scheduled broadcasts.
  */
 import { db, firstTime, redact } from '../db.js';
+import { categoryFor } from './usage.js';
 import { cloud, WaError } from './cloud.js';
 import { appEnabled } from '../apps.js';
 import { emit } from './hook.js';
@@ -82,8 +83,8 @@ async function processOne(job: Job): Promise<void> {
     const now = Date.now();
     finish.run('sent', null, wamid, now, job.id);
     db.prepare(
-      'INSERT OR IGNORE INTO wa_messages (wa_id, direction, type, text, wamid, status, rule_id, broadcast_id, source, created_at, status_at) VALUES (?, \'out\', ?, ?, ?, \'sent\', ?, ?, ?, ?, ?)',
-    ).run(job.wa_id, job.kind, job.preview, wamid, job.rule_id, job.broadcast_id, job.source, now, now);
+      'INSERT OR IGNORE INTO wa_messages (wa_id, direction, type, text, wamid, status, rule_id, broadcast_id, source, category, created_at, status_at) VALUES (?, \'out\', ?, ?, ?, \'sent\', ?, ?, ?, ?, ?, ?)',
+    ).run(job.wa_id, job.kind, job.preview, wamid, job.rule_id, job.broadcast_id, job.source, categoryFor(job.kind, JSON.parse(job.payload)), now, now);
     db.prepare('UPDATE wa_contacts SET last_outbound_at = ? WHERE wa_id = ?').run(now, job.wa_id);
     emit('whatsapp.reply.sent', { ...hookData(job), wamid });
   } catch (e) {

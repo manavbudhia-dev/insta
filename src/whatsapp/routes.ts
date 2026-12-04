@@ -14,6 +14,8 @@ import { build, cloud, WaError } from './cloud.js';
 import { handleChange, parseRule, ruleAnswers } from './engine.js';
 import { deliverTest, hookConfig, newHookSecret, saveHookEvents, saveHookUrl, WA_EVENTS } from './hook.js';
 import { addKnowledge, aiSettings, askAi, dismissUnanswered, learnFromReply, listKnowledge, saveAiSettings, teach, unanswered } from './ai.js';
+import { buildTemplate, DEMO_TEMPLATES } from './templates.js';
+import { saveRates, usage } from './usage.js';
 import { connectN8n, disconnectN8n, n8nStatus, SetupError, WHATSAPP_PROFILE } from '../n8nsetup.js';
 import { enqueue, startQueue, stopQueue, tick, windowOpen } from './queue.js';
 import {
@@ -399,19 +401,80 @@ export function createWhatsAppApp(opts: { isLoggedIn: (req: Request) => boolean 
     const rows = db.prepare('SELECT * FROM wa_templates ORDER BY status = \'APPROVED\' DESC, name, language').all() as any[];
     res.json({ templates: rows.map((r) => ({ ...r, buttons: JSON.parse(r.buttons) })), syncedAt: Number(getSetting('wa_templates_synced_at')) || null });
   });
+  async function syncTemplates(): Promise<number> {
+    const list = (await cloud.templates()).map(templateRow);
+    db.transaction(() => {
+      db.prepare('DELETE FROM wa_templates').run();
+      const ins = db.prepare('INSERT OR REPLACE INTO wa_templates (name, language, status, category, body, params, header_type, buttons, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)');
+      for (const t of list) ins.run(t.name, t.language, t.status, t.category, t.body, t.params, t.header_type, t.buttons, Date.now());
+    })();
+    setSetting('wa_templates_synced_at', Date.now());
+    return list.length;
+  }
   app.post('/api/templates/sync', async (_req, res) => {
     try {
-      const list = (await cloud.templates()).map(templateRow);
-      db.transaction(() => {
-        db.prepare('DELETE FROM wa_templates').run();
-        const ins = db.prepare('INSERT OR REPLACE INTO wa_templates (name, language, status, category, body, params, header_type, buttons, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)');
-        for (const t of list) ins.run(t.name, t.language, t.status, t.category, t.body, t.params, t.header_type, t.buttons, Date.now());
-      })();
-      setSetting('wa_templates_synced_at', Date.now());
-      res.json({ ok: true, count: list.length });
+      res.json({ ok: true, count: await syncTemplates() });
     } catch (e) {
       waErr(res, e);
     }
+  });
+  // Create a template (sent to Meta for review), the demo pack, or delete one.
+  app.post('/api/templates', async (req, res) => {
+    if (!configured()) return bad(res, 'Connect WhatsApp in Settings first');
+    const t = buildTemplate(req.body ?? {});
+    if ('error' in t) return bad(res, t.error);
+    try {
+      const r = await cloud.createTemplate(t.body);
+      waLog('info', `Template "${t.body.name}" submitted to Meta (${r.status ?? 'PENDING'})`);
+      await syncTemplates().catch(() => 0);
+      res.json({ ok: true, id: r.id, status: r.status ?? 'PENDING', category: r.category ?? t.body.category });
+    } catch (e) {
+      waErr(res, e);
+    }
+  });
+  app.get('/api/templates/demo', (_req, res) => {
+    const have = new Set((db.prepare('SELECT name FROM wa_templates').all() as { name: string }[]).map((r) => r.name));
+    res.json(DEMO_TEMPLATES.map((d) => ({ name: d.name, category: d.category, use: d.use, sample: d.sample, body: d.body, buttons: d.buttons ?? [], exists: have.has(String(d.name)) })));
+  });
+  app.post('/api/templates/demo', async (_req, res) => {
+    if (!configured()) return bad(res, 'Connect WhatsApp in Settings first');
+    const have = new Set((db.prepare('SELECT name FROM wa_templates').all() as { name: string }[]).map((r) => r.name));
+    const out = { created: [] as string[], skipped: [] as string[], failed: [] as { name: string; error: string }[] };
+    for (const d of DEMO_TEMPLATES) {
+      const name = String(d.name);
+      if (have.has(name)) { out.skipped.push(name); continue; }
+      const t = buildTemplate(d);
+      if ('error' in t) { out.failed.push({ name, error: t.error }); continue; }
+      try {
+        await cloud.createTemplate(t.body);
+        out.created.push(name);
+      } catch (e) {
+        out.failed.push({ name, error: redact((e as Error).message) });
+      }
+    }
+    waLog('info', `Demo templates: ${out.created.length} submitted, ${out.skipped.length} already there, ${out.failed.length} failed`);
+    await syncTemplates().catch(() => 0);
+    res.json(out);
+  });
+  app.delete('/api/templates/:name', async (req, res) => {
+    const name = String(req.params.name);
+    if (!/^[a-z0-9_]{1,512}$/.test(name)) return bad(res, 'Bad template name');
+    try {
+      await cloud.deleteTemplate(name);
+      db.prepare('DELETE FROM wa_templates WHERE name = ?').run(name);
+      waLog('info', `Template "${name}" deleted`);
+      res.json({ ok: true });
+    } catch (e) {
+      waErr(res, e);
+    }
+  });
+
+  // Free-message counter and estimated cost for the month.
+  app.get('/api/usage', (req, res) => void res.json(usage(typeof req.query.month === 'string' ? req.query.month : undefined)));
+  app.put('/api/usage/rates', (req, res) => {
+    const err = saveRates(req.body ?? {});
+    if (err) return bad(res, err);
+    res.json(usage());
   });
 
   // broadcasts

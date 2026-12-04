@@ -25,6 +25,7 @@ const calls: Call[] = [];
 let nextId = 1;
 let failNext: { code: number; status: number } | null = null;
 const aiCalls: any[] = [];
+const createdTemplates: any[] = [];
 /** Mock Claude: answers about delivery only once it has been taught, otherwise says it is not sure. */
 function claudeReply(body: any) {
   const system = String(body.system ?? '');
@@ -67,9 +68,20 @@ const mock = http.createServer((req, res) => {
       return send(200, { messaging_product: 'whatsapp', contacts: [{ input: body.to, wa_id: body.to }], messages: [{ id: `wamid.out${nextId++}` }] });
     }
     if (p === `/${WABA_ID}/subscribed_apps`) return send(200, { success: true });
+    if (p === `/${WABA_ID}/message_templates` && req.method === 'POST') {
+      if (body.name === 'bad_one') return send(400, { error: { message: 'Invalid parameter', code: 100, error_data: { details: 'Body has too many variables' } } });
+      createdTemplates.push({ name: body.name, language: body.language, status: 'APPROVED', category: body.category, components: body.components });
+      return send(200, { id: 't' + createdTemplates.length, status: 'PENDING', category: body.category });
+    }
+    if (p === `/${WABA_ID}/message_templates` && req.method === 'DELETE') {
+      const i = createdTemplates.findIndex((t) => t.name === url.searchParams.get('name'));
+      if (i >= 0) createdTemplates.splice(i, 1);
+      return send(200, { success: true });
+    }
     if (p === `/${WABA_ID}/message_templates`) {
       return send(200, {
         data: [
+          ...createdTemplates,
           { name: 'offer', language: 'en_US', status: 'APPROVED', category: 'MARKETING', components: [{ type: 'BODY', text: 'Hi {{1}}, use code {{2}} today!' }] },
           { name: 'hello_world', language: 'en_US', status: 'APPROVED', category: 'UTILITY', components: [{ type: 'BODY', text: 'Hello World' }] },
           { name: 'pending_one', language: 'en_US', status: 'PENDING', category: 'MARKETING', components: [{ type: 'BODY', text: 'Soon' }] },
@@ -474,4 +486,55 @@ test('AI assistant: unsure questions go to Unanswered, it learns from my Inbox r
   assert.equal(t.confident, true);
 
   await call('PUT', '/whatsapp/api/ai', { enabled: false });
+});
+
+
+test('templates: create one, add the demo pack, delete; sends are counted by category in the free-message counter', async () => {
+  // Validation happens before Meta is asked.
+  assert.equal((await call('POST', '/whatsapp/api/templates', { name: 'Bad Name', category: 'UTILITY', body: 'Hi' })).status, 400);
+  assert.equal((await call('POST', '/whatsapp/api/templates', { name: 'x1', category: 'UTILITY', body: 'Hi {{1}} and {{3}} ok' , examples: 'a,b,c' })).status, 400);
+  assert.equal((await call('POST', '/whatsapp/api/templates', { name: 'x2', category: 'UTILITY', body: 'Hi {{1}}, done' })).status, 400, 'needs samples');
+  const bad = await call('POST', '/whatsapp/api/templates', { name: 'bad_one', category: 'UTILITY', body: 'Hello there' });
+  assert.ok(bad.status >= 400);
+  assert.match(bad.json.error, /too many variables/);
+
+  const ok = await call('POST', '/whatsapp/api/templates', { name: 'order_update', category: 'UTILITY', header: 'Order', body: 'Hi {{1}}, order {{2}} shipped.', examples: 'Asha, #1', buttons: ['Track', 'Help'] });
+  assert.equal(ok.status, 200, JSON.stringify(ok.json));
+  const sent = calls.filter((c) => c.method === 'POST' && c.path === `/${WABA_ID}/message_templates`).at(-1)!.body;
+  assert.deepEqual(sent.components.map((c: any) => c.type), ['HEADER', 'BODY', 'BUTTONS']);
+  assert.deepEqual(sent.components[1].example.body_text, [['Asha', '#1']]);
+
+  const demo1 = (await call('POST', '/whatsapp/api/templates/demo')).json;
+  assert.equal(demo1.failed.length, 0, JSON.stringify(demo1.failed));
+  assert.ok(demo1.created.includes('demo_order_shipped') && demo1.created.includes('demo_festive_offer'));
+  const demo2 = (await call('POST', '/whatsapp/api/templates/demo')).json;
+  assert.equal(demo2.created.length, 0, 'second run adds nothing');
+  const list = (await call('GET', '/whatsapp/api/templates')).json.templates;
+  assert.equal(list.find((t: any) => t.name === 'demo_festive_offer').category, 'MARKETING');
+  assert.equal(list.find((t: any) => t.name === 'demo_appointment_reminder').params, 3);
+
+  // Usage: one marketing template, one utility template, one service reply.
+  const u0 = (await call('GET', '/whatsapp/api/usage')).json;
+  assert.equal(u0.free, 1000);
+  await call('POST', '/whatsapp/api/contacts/919822200001/send', { template: 'demo_festive_offer', language: 'en_US', params: ['Arjun', '20%'] });
+  await call('POST', '/whatsapp/api/contacts/919822200001/send', { template: 'order_update', language: 'en_US', params: ['Arjun', '#9'] });
+  await inbound('919822200001', 'Book a demo', 'Arjun');
+  await call('PUT', '/whatsapp/api/contacts/919822200001', { paused: false });
+  await call('POST', '/whatsapp/api/contacts/919822200001/send', { text: 'Sure, what time suits you?' });
+  await until(async () => {
+    const u = (await call('GET', '/whatsapp/api/usage')).json;
+    return u.byCategory.marketing.sent + u.byCategory.marketing.delivered > u0.byCategory.marketing.sent + u0.byCategory.marketing.delivered
+      && u.byCategory.utility.sent + u.byCategory.utility.delivered > u0.byCategory.utility.sent + u0.byCategory.utility.delivered
+      && u.service.used > u0.service.used;
+  });
+  const u = (await call('GET', '/whatsapp/api/usage')).json;
+  assert.ok(u.service.remaining <= 1000 - u.service.used);
+  assert.ok(u.cost.marketing > 0, 'marketing is charged');
+  assert.equal(u.cost.service, 0, 'service replies are inside the free 1,000');
+  assert.ok(u.received > 0, 'customer messages are counted separately (free)');
+  assert.equal((await call('PUT', '/whatsapp/api/usage/rates', { marketing: -1 })).status, 400);
+  assert.equal((await call('PUT', '/whatsapp/api/usage/rates', { marketing: 1 })).json.rates.marketing, 1);
+
+  assert.equal((await call('DELETE', '/whatsapp/api/templates/order_update')).status, 200);
+  assert.ok(!(await call('GET', '/whatsapp/api/templates')).json.templates.some((t: any) => t.name === 'order_update'));
 });
