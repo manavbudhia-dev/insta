@@ -103,7 +103,8 @@ function templateRow(t: any) {
   const nums = [...String(body).matchAll(/\{\{\s*(\d+)\s*\}\}/g)].map((m) => Number(m[1]));
   const header = comps.find((c) => c.type === 'HEADER');
   const buttons = (comps.find((c) => c.type === 'BUTTONS')?.buttons ?? []).map((b: any) => ({ type: b.type, text: b.text }));
-  return { name: t.name, language: t.language, status: t.status, category: t.category ?? null, body, params: nums.length ? Math.max(...nums) : 0, header_type: header?.format ?? null, buttons: JSON.stringify(buttons) };
+  const footer = comps.find((c) => c.type === 'FOOTER')?.text ?? null;
+  return { name: t.name, language: t.language, status: t.status, category: t.category ?? null, body, params: nums.length ? Math.max(...nums) : 0, header_type: header?.format ?? null, header_text: header?.format === 'TEXT' ? header.text ?? null : null, footer, buttons: JSON.stringify(buttons) };
 }
 
 function settingsView() {
@@ -230,6 +231,50 @@ export function createWhatsAppApp(opts: { isLoggedIn: (req: Request) => boolean 
     });
   });
 
+  // Daily numbers for the charts (India days), plus 7-day comparisons for the KPI cards.
+  app.get('/api/stats', (req, res) => {
+    const days = Math.min(90, Math.max(1, Number(req.query.days) || 7));
+    const IST = 330 * 60_000;
+    const today0 = Math.floor((Date.now() + IST) / 86400_000) * 86400_000 - IST;
+    const from = today0 - (days - 1) * 86400_000;
+    const prevFrom = from - days * 86400_000;
+    const bucket = (t: number) => Math.floor((t - from) / 86400_000);
+    const series = Array.from({ length: days }, (_, i) => ({ day: from + i * 86400_000, incoming: 0, automated: 0, sent: 0, failed: 0, contacts: 0 }));
+    const add = (rows: { t: number; k: string }[]) => {
+      for (const r of rows) {
+        const i = bucket(r.t);
+        if (i >= 0 && i < days && r.k in series[i]) (series[i] as any)[r.k]++;
+      }
+    };
+    add(db.prepare("SELECT created_at AS t, 'incoming' AS k FROM wa_messages WHERE direction = 'in' AND created_at >= ?").all(from) as any[]);
+    add(db.prepare("SELECT created_at AS t, CASE WHEN source = 'auto' THEN 'automated' ELSE 'other' END AS k FROM wa_messages WHERE direction = 'out' AND created_at >= ?").all(from) as any[]);
+    add(db.prepare("SELECT created_at AS t, 'sent' AS k FROM wa_messages WHERE direction = 'out' AND status != 'failed' AND created_at >= ?").all(from) as any[]);
+    add(db.prepare("SELECT created_at AS t, 'failed' AS k FROM wa_outbox WHERE status = 'failed' AND created_at >= ?").all(from) as any[]);
+    add(db.prepare("SELECT first_seen AS t, 'contacts' AS k FROM wa_contacts WHERE first_seen >= ?").all(from) as any[]);
+    const n = (sql: string, ...a: unknown[]) => (db.prepare(sql).get(...a) as { n: number }).n;
+    const period = (a: number, b: number) => {
+      const sent = n("SELECT COUNT(*) AS n FROM wa_messages WHERE direction = 'out' AND created_at >= ? AND created_at < ?", a, b);
+      const failed = n("SELECT COUNT(*) AS n FROM wa_outbox WHERE status = 'failed' AND created_at >= ? AND created_at < ?", a, b);
+      const delivered = n("SELECT COUNT(*) AS n FROM wa_messages WHERE direction = 'out' AND status IN ('delivered', 'read') AND created_at >= ? AND created_at < ?", a, b);
+      return { events: sent + failed, successful: sent, failed, delivered, deliveryRate: sent + failed ? Math.round((sent / (sent + failed)) * 1000) / 10 : null };
+    };
+    const autoToday = n("SELECT COUNT(*) AS n FROM wa_messages WHERE direction = 'out' AND source = 'auto' AND created_at >= ?", today0);
+    const autoYesterday = n("SELECT COUNT(*) AS n FROM wa_messages WHERE direction = 'out' AND source = 'auto' AND created_at >= ? AND created_at < ?", today0 - 86400_000, today0);
+    const autoAll = n("SELECT COUNT(*) AS n FROM wa_messages WHERE direction = 'out' AND source = 'auto'");
+    const autoFailed = n("SELECT COUNT(*) AS n FROM wa_outbox WHERE source = 'auto' AND status = 'failed'");
+    const auto7 = n("SELECT COUNT(*) AS n FROM wa_messages WHERE direction = 'out' AND source = 'auto' AND created_at >= ?", from);
+    const autoPrev7 = n("SELECT COUNT(*) AS n FROM wa_messages WHERE direction = 'out' AND source = 'auto' AND created_at >= ? AND created_at < ?", prevFrom, from);
+    res.json({
+      days, from, series,
+      current: period(from, Date.now() + 1), previous: period(prevFrom, from),
+      rules: {
+        triggeredToday: autoToday, triggeredYesterday: autoYesterday,
+        autoSent: autoAll, autoSentPeriod: auto7, autoSentPrevious: autoPrev7,
+        successRate: autoAll + autoFailed ? Math.round((autoAll / (autoAll + autoFailed)) * 1000) / 10 : null,
+      },
+    });
+  });
+
   // settings
   app.get('/api/settings', (_req, res) => void res.json(settingsView()));
   app.put('/api/settings', (req, res) => {
@@ -352,6 +397,9 @@ export function createWhatsAppApp(opts: { isLoggedIn: (req: Request) => boolean 
     const like = `%${q.replace(/[%_]/g, '')}%`;
     const rows = db.prepare(`
       SELECT c.*, (SELECT text FROM wa_messages m WHERE m.wa_id = c.wa_id ORDER BY created_at DESC, id DESC LIMIT 1) AS last_text,
+        (SELECT direction FROM wa_messages m WHERE m.wa_id = c.wa_id ORDER BY created_at DESC, id DESC LIMIT 1) AS last_direction,
+        (SELECT source FROM wa_messages m WHERE m.wa_id = c.wa_id AND direction = 'out' ORDER BY created_at DESC, id DESC LIMIT 1) AS last_source,
+        (SELECT COUNT(*) FROM wa_messages m WHERE m.wa_id = c.wa_id AND direction = 'in' AND created_at > COALESCE(c.last_outbound_at, 0)) AS unread,
         MAX(COALESCE(c.last_inbound_at, 0), COALESCE(c.last_outbound_at, 0), c.first_seen) AS last_at
       FROM wa_contacts c ${q ? 'WHERE c.wa_id LIKE ? OR c.name LIKE ?' : ''}
       ORDER BY last_at DESC LIMIT 200`).all(...(q ? [like, like] : [])) as any[];
@@ -405,8 +453,8 @@ export function createWhatsAppApp(opts: { isLoggedIn: (req: Request) => boolean 
     const list = (await cloud.templates()).map(templateRow);
     db.transaction(() => {
       db.prepare('DELETE FROM wa_templates').run();
-      const ins = db.prepare('INSERT OR REPLACE INTO wa_templates (name, language, status, category, body, params, header_type, buttons, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)');
-      for (const t of list) ins.run(t.name, t.language, t.status, t.category, t.body, t.params, t.header_type, t.buttons, Date.now());
+      const ins = db.prepare('INSERT OR REPLACE INTO wa_templates (name, language, status, category, body, params, header_type, header_text, footer, buttons, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)');
+      for (const t of list) ins.run(t.name, t.language, t.status, t.category, t.body, t.params, t.header_type, t.header_text, t.footer, t.buttons, Date.now());
     })();
     setSetting('wa_templates_synced_at', Date.now());
     return list.length;
