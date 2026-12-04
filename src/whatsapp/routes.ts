@@ -218,7 +218,7 @@ export function createWhatsAppApp(opts: { isLoggedIn: (req: Request) => boolean 
       autoSent7d: n("SELECT COUNT(*) AS n FROM wa_outbox WHERE status = 'sent' AND source = 'auto' AND sent_at > ?", week),
       contacts: n('SELECT COUNT(*) AS n FROM wa_contacts'),
       awaiting: n('SELECT COUNT(*) AS n FROM wa_contacts WHERE last_inbound_at > ? AND (last_outbound_at IS NULL OR last_outbound_at < last_inbound_at)', now - 86400_000),
-      failed24h: n("SELECT COUNT(*) AS n FROM wa_outbox WHERE status = 'failed' AND created_at > ?", now - 86400_000),
+      failed24h: n("SELECT COUNT(*) AS n FROM wa_outbox WHERE status = 'failed' AND dismissed = 0 AND created_at > ?", now - 86400_000),
       pending: n("SELECT COUNT(*) AS n FROM wa_outbox WHERE status IN ('pending', 'sending')"),
       rulesOn: n('SELECT COUNT(*) AS n FROM wa_rules WHERE enabled = 1'),
       broadcastsScheduled: n("SELECT COUNT(*) AS n FROM wa_broadcasts WHERE status IN ('scheduled', 'running')"),
@@ -339,7 +339,8 @@ export function createWhatsAppApp(opts: { isLoggedIn: (req: Request) => boolean 
     const contact = db.prepare('SELECT * FROM wa_contacts WHERE wa_id = ?').get(waId) as any;
     if (!contact) return bad(res, 'Contact not found', 404);
     const messages = db.prepare('SELECT * FROM (SELECT * FROM wa_messages WHERE wa_id = ? ORDER BY created_at DESC, id DESC LIMIT 200) ORDER BY created_at, id').all(waId);
-    const queued = db.prepare("SELECT id, kind, preview, status, error, created_at FROM wa_outbox WHERE wa_id = ? AND status IN ('pending', 'sending', 'failed', 'skipped') AND created_at > ? ORDER BY id").all(waId, Date.now() - 7 * 86400_000);
+    // Only messages still on their way show in the chat; failed sends are listed (and retried or cleared) in Activity.
+    const queued = db.prepare("SELECT id, kind, preview, status, error, created_at FROM wa_outbox WHERE wa_id = ? AND status IN ('pending', 'sending') AND created_at > ? ORDER BY id").all(waId, Date.now() - 7 * 86400_000);
     res.json({ contact: { ...contact, window_open: windowOpen(waId), paused: contact.paused_until > Date.now() }, messages, queued });
   });
   app.post('/api/contacts/:waId/send', (req, res) => {
@@ -452,7 +453,7 @@ export function createWhatsAppApp(opts: { isLoggedIn: (req: Request) => boolean 
   // activity
   app.get('/api/activity', (_req, res) => {
     res.json({
-      failed: db.prepare("SELECT id, wa_id, kind, preview, error, source, created_at FROM wa_outbox WHERE status = 'failed' ORDER BY id DESC LIMIT 50").all(),
+      failed: db.prepare("SELECT id, wa_id, kind, preview, error, source, created_at FROM wa_outbox WHERE status = 'failed' AND dismissed = 0 ORDER BY id DESC LIMIT 50").all(),
       logs: db.prepare("SELECT level, message, created_at FROM logs WHERE message LIKE 'WhatsApp:%' ORDER BY id DESC LIMIT 100").all(),
     });
   });
@@ -461,6 +462,16 @@ export function createWhatsAppApp(opts: { isLoggedIn: (req: Request) => boolean 
     if (!r.changes) return bad(res, 'Only failed messages can be retried');
     void tick();
     res.json({ ok: true });
+  });
+
+  app.post('/api/outbox/:id/dismiss', (req, res) => {
+    const r = db.prepare("UPDATE wa_outbox SET dismissed = 1 WHERE id = ? AND status = 'failed' AND dismissed = 0").run(Number(req.params.id));
+    if (!r.changes) return bad(res, 'Only failed messages can be cleared');
+    res.json({ ok: true });
+  });
+  app.post('/api/outbox/dismiss-failed', (_req, res) => {
+    const r = db.prepare("UPDATE wa_outbox SET dismissed = 1 WHERE status = 'failed' AND dismissed = 0").run();
+    res.json({ ok: true, cleared: r.changes });
   });
 
   app.use('/api', (_req, res) => bad(res, 'Not found', 404));
