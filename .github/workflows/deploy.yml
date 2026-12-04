@@ -66,5 +66,6 @@ jobs:
             [ -f docker-compose.clients.yml ] && FILES="$FILES -f docker-compose.clients.yml"
             mkdir -p clients/shared/caddy
             $DC $FILES up -d --build --remove-orphans
+            $DC up -d --build --remove-orphans
             docker image prune -f
             echo "Deploy ho gaya: $(git log -1 --format='%h %s')"
