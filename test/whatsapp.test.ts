@@ -538,3 +538,18 @@ test('templates: create one, add the demo pack, delete; sends are counted by cat
   assert.equal((await call('DELETE', '/whatsapp/api/templates/order_update')).status, 200);
   assert.ok(!(await call('GET', '/whatsapp/api/templates')).json.templates.some((t: any) => t.name === 'order_update'));
 });
+
+test('stats: daily series and period comparisons for the dashboard charts; contacts carry unread counts', async () => {
+  const r = await call('GET', '/whatsapp/api/stats?days=7');
+  assert.equal(r.status, 200);
+  assert.equal(r.json.days, 7);
+  assert.equal(r.json.series.length, 7);
+  for (const k of ['incoming', 'automated', 'sent', 'failed', 'contacts']) assert.equal(typeof r.json.series[0][k], 'number');
+  assert.ok(r.json.series.reduce((a: number, d: any) => a + d.incoming, 0) > 0);
+  assert.equal(typeof r.json.current.events, 'number');
+  assert.ok('successRate' in r.json.rules && 'triggeredToday' in r.json.rules);
+  assert.equal((await call('GET', '/whatsapp/api/stats?days=500')).json.days, 90);
+  const c = await call('GET', '/whatsapp/api/contacts');
+  assert.ok(c.json.length > 0);
+  for (const k of ['unread', 'last_direction', 'last_source']) assert.ok(k in c.json[0]);
+});
