@@ -173,6 +173,10 @@ function addColumn(table: string, column: string, ddl: string): void {
 addColumn('media_cache', 'comments_polled_at', 'INTEGER NOT NULL DEFAULT 0');
 addColumn('contacts', 'tags', "TEXT NOT NULL DEFAULT '[]'");
 addColumn('outbox', 'flow_id', 'INTEGER');
+// Who signed in (Google sign-in fills these; password sessions leave them empty).
+addColumn('sessions', 'email', 'TEXT');
+addColumn('sessions', 'name', 'TEXT');
+addColumn('sessions', 'picture', 'TEXT');
 addColumn('outbox', 'ignore_pause', 'INTEGER NOT NULL DEFAULT 0');
 addColumn('messages', 'flow_id', 'INTEGER');
 
