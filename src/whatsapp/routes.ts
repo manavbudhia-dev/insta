@@ -11,8 +11,9 @@ import { config } from '../config.js';
 import { db, delSetting, getSetting, log, redact, setSetting } from '../db.js';
 import { forward } from '../webhook.js';
 import { build, cloud, WaError } from './cloud.js';
-import { handleChange, parseRule } from './engine.js';
+import { handleChange, parseRule, ruleAnswers } from './engine.js';
 import { deliverTest, hookConfig, newHookSecret, saveHookEvents, saveHookUrl, WA_EVENTS } from './hook.js';
+import { addKnowledge, aiSettings, askAi, dismissUnanswered, learnFromReply, listKnowledge, saveAiSettings, teach, unanswered } from './ai.js';
 import { connectN8n, disconnectN8n, n8nStatus, SetupError, WHATSAPP_PROFILE } from '../n8nsetup.js';
 import { enqueue, startQueue, stopQueue, tick, windowOpen } from './queue.js';
 import {
@@ -373,6 +374,10 @@ export function createWhatsAppApp(opts: { isLoggedIn: (req: Request) => boolean 
     if (!waId) return bad(res, 'Enter a phone number with country code');
     const r = queueSend(waId, req.body ?? {}, 'manual');
     if ('error' in r) return bad(res, r.error);
+    // Your reply teaches the AI assistant how to answer what this customer asked.
+    if (!req.body?.template && req.body?.text) {
+      try { learnFromReply(waId, String(req.body.text), ruleAnswers); } catch (e) { waLog('warn', `Could not learn from this reply: ${(e as Error).message}`); }
+    }
     // You are talking to them yourself: the bot stays out of the way for a while.
     const pause = waOpt('wa_human_pause_min');
     if (pause > 0) db.prepare('UPDATE wa_contacts SET paused_until = MAX(paused_until, ?) WHERE wa_id = ?').run(Date.now() + pause * 60_000, waId);
@@ -496,6 +501,56 @@ export function createWhatsAppApp(opts: { isLoggedIn: (req: Request) => boolean 
   app.post('/api/outbox/dismiss-failed', (_req, res) => {
     const r = db.prepare("UPDATE wa_outbox SET dismissed = 1 WHERE status = 'failed' AND dismissed = 0").run();
     res.json({ ok: true, cleared: r.changes });
+  });
+
+  // ---- AI assistant ----
+  app.get('/api/ai', (_req, res) => void res.json(aiSettings()));
+  app.put('/api/ai', (req, res) => {
+    const err = saveAiSettings(req.body ?? {});
+    if (err) return bad(res, err);
+    waLog('info', 'AI assistant settings updated');
+    res.json(aiSettings());
+  });
+  app.post('/api/ai/test', async (req, res) => {
+    const text = clean(req.body?.text, 1000);
+    if (!text) return bad(res, 'Write a test message');
+    try {
+      const rules = (db.prepare('SELECT buttons FROM wa_rules WHERE enabled = 1').all() as { buttons: string }[]).flatMap((r) => JSON.parse(r.buttons) as string[]);
+      res.json(await askAi(null, text, { name: 'Test customer', buttons: [...new Set(rules)] }));
+    } catch (e) {
+      bad(res, (e as Error).message, 502);
+    }
+  });
+  app.get('/api/knowledge', (_req, res) => void res.json(listKnowledge()));
+  app.post('/api/knowledge', (req, res) => {
+    const k = addKnowledge(req.body?.question, req.body?.answer, 'manual');
+    if ('error' in k) return bad(res, k.error);
+    res.json(k);
+  });
+  app.put('/api/knowledge/:id', (req, res) => {
+    const id = Number(req.params.id);
+    const cur = db.prepare('SELECT * FROM wa_knowledge WHERE id = ?').get(id) as any;
+    if (!cur) return bad(res, 'Not found', 404);
+    const q = req.body?.question !== undefined ? String(req.body.question).trim().slice(0, 500) : cur.question;
+    const a = req.body?.answer !== undefined ? String(req.body.answer).trim().slice(0, 2000) : cur.answer;
+    if (!q || !a) return bad(res, 'Question and answer cannot be empty');
+    const enabled = req.body?.enabled !== undefined ? (req.body.enabled ? 1 : 0) : cur.enabled;
+    db.prepare('UPDATE wa_knowledge SET question = ?, answer = ?, enabled = ?, updated_at = ? WHERE id = ?').run(q, a, enabled, Date.now(), id);
+    res.json(db.prepare('SELECT * FROM wa_knowledge WHERE id = ?').get(id));
+  });
+  app.delete('/api/knowledge/:id', (req, res) => {
+    db.prepare('DELETE FROM wa_knowledge WHERE id = ?').run(Number(req.params.id));
+    res.json({ ok: true });
+  });
+  app.get('/api/ai/unanswered', (_req, res) => void res.json(unanswered()));
+  app.post('/api/ai/unanswered/:id/teach', (req, res) => {
+    const k = teach(Number(req.params.id), req.body?.answer);
+    if ('error' in k) return bad(res, k.error, k.error === 'Not found' ? 404 : 400);
+    res.json(k);
+  });
+  app.post('/api/ai/unanswered/:id/dismiss', (req, res) => {
+    dismissUnanswered(Number(req.params.id));
+    res.json({ ok: true });
   });
 
   app.use('/api', (_req, res) => bad(res, 'Not found', 404));

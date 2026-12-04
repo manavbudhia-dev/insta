@@ -24,6 +24,17 @@ interface Call { method: string; path: string; body: any; auth?: string }
 const calls: Call[] = [];
 let nextId = 1;
 let failNext: { code: number; status: number } | null = null;
+const aiCalls: any[] = [];
+/** Mock Claude: answers about delivery only once it has been taught, otherwise says it is not sure. */
+function claudeReply(body: any) {
+  const system = String(body.system ?? '');
+  const userText = String(body.messages?.at(-1)?.content ?? '');
+  const asked = userText.split('now says:').pop()!.toLowerCase();
+  let out = { confident: false, reply: '', buttons: [] as string[] };
+  if (/deliver/.test(asked) && /deliver across india/i.test(system)) out = { confident: true, reply: 'Yes! We deliver across India in 2-3 days.', buttons: ['Pricing', 'Not a real button'] };
+  else if (/^\s*thanks/.test(asked)) out = { confident: true, reply: 'You are welcome! 😊', buttons: [] };
+  return { id: 'msg_1', type: 'message', role: 'assistant', model: body.model, content: [{ type: 'text', text: JSON.stringify(out) }], stop_reason: 'end_turn', stop_sequence: null, usage: { input_tokens: 10, output_tokens: 10 } };
+}
 const sends = () => calls.filter((c) => c.method === 'POST' && c.path === `/${PHONE_ID}/messages` && c.body.type);
 
 const mock = http.createServer((req, res) => {
@@ -38,6 +49,12 @@ const mock = http.createServer((req, res) => {
       res.writeHead(code, { 'Content-Type': 'application/json' });
       res.end(JSON.stringify(json));
     };
+    if (p === '/messages') {
+      const key = req.headers['x-api-key'] ?? String(req.headers.authorization ?? '').replace(/^Bearer /, '');
+      if (key !== 'sk-ant-test-key-0123456789abcdefghij') return send(401, { type: 'error', error: { type: 'authentication_error', message: 'invalid x-api-key' } });
+      aiCalls.push(body);
+      return send(200, claudeReply(body));
+    }
     if (req.headers.authorization !== 'Bearer EAAtest-token-123456789012345') return send(401, { error: { message: 'Invalid OAuth access token', code: 190 } });
     if (p === `/${PHONE_ID}` && req.method === 'GET') return send(200, { display_phone_number: '+91 98765 00000', verified_name: 'Zeal Shop', quality_rating: 'GREEN', messaging_limit_tier: 'TIER_1K' });
     if (p === `/${PHONE_ID}/messages`) {
@@ -109,7 +126,7 @@ before(async () => {
   child = spawn(process.execPath, ['--import', 'tsx', 'src/server.ts'], {
     env: {
       ...process.env, PORT: String(APP_PORT), BASE_URL: APP, DATA_DIR: dataDir, ADMIN_PASSWORD: 'correct-horse-battery', SESSION_SECRET: 'z'.repeat(32),
-      META_APP_SECRET: SECRET, GRAPH_BASE: `http://127.0.0.1:${MOCK_PORT}`, WA_TICK_MS: '100', WA_SEND_GAP_MS: '0', QUEUE_TICK_MS: '100', OUTHOOK_RETRY_MS: '',
+      META_APP_SECRET: SECRET, ANTHROPIC_API_KEY: '', ANTHROPIC_BASE_URL: `http://127.0.0.1:${MOCK_PORT}`, GRAPH_BASE: `http://127.0.0.1:${MOCK_PORT}`, WA_TICK_MS: '100', WA_SEND_GAP_MS: '0', QUEUE_TICK_MS: '100', OUTHOOK_RETRY_MS: '',
     },
     stdio: ['ignore', 'ignore', 'inherit'],
   });
@@ -396,4 +413,65 @@ test('one-click n8n setup for WhatsApp: creates, publishes and connects "WhatsAp
   } finally {
     n8n.close();
   }
+});
+
+
+test('AI assistant: unsure questions go to Unanswered, it learns from my Inbox reply, the next customer gets a proper answer', async () => {
+  // Off by default: needs a key first.
+  assert.equal((await call('PUT', '/whatsapp/api/ai', { enabled: true })).status, 400);
+  assert.equal((await call('PUT', '/whatsapp/api/ai', { key: 'not-a-key' })).status, 400);
+  const saved = await call('PUT', '/whatsapp/api/ai', { key: 'sk-ant-test-key-0123456789abcdefghij', business: 'We sell handmade candles.' });
+  assert.equal(saved.json.keySet, true);
+  assert.equal(saved.json.keySource, 'own');
+  assert.ok(!JSON.stringify(saved.json).includes('sk-ant-test'), 'the key is never sent back');
+  assert.equal((await call('PUT', '/whatsapp/api/ai', { enabled: true })).json.enabled, true);
+
+  // First messages get the welcome rule; start each customer's chat so the next message is a normal one.
+  for (const n of ['919811100001', '919811100002', '919811100003']) await inbound(n, 'start chat ' + n, 'Customer');
+  await wait(400);
+
+  // 1. Customer A asks something nobody taught: not sure, so the AI does not reply; it lands in Unanswered.
+  const before = sends().length;
+  await inbound('919811100001', 'Do you deliver to Pune?', 'Priya');
+  await until(async () => (await call('GET', '/whatsapp/api/ai/unanswered')).json.some((u: any) => u.question === 'Do you deliver to Pune?'));
+  await wait(300);
+  assert.ok(!sends().slice(before).some((c) => c.body.to === '919811100001' && /deliver/i.test(JSON.stringify(c.body))), 'no made-up answer');
+
+  // 2. I answer by hand in the Inbox: that becomes a learned answer.
+  await call('PUT', '/whatsapp/api/contacts/919811100001', { paused: false });
+  assert.equal((await call('POST', '/whatsapp/api/contacts/919811100001/send', { text: 'Yes, we deliver across India in 2-3 days.' })).status, 200);
+  const kn = (await call('GET', '/whatsapp/api/knowledge')).json;
+  const learned = kn.find((k: any) => k.source === 'learned');
+  assert.ok(learned, 'learned from my reply');
+  assert.match(learned.question, /deliver to Pune/);
+  assert.match(learned.answer, /deliver across India/);
+  assert.ok(!(await call('GET', '/whatsapp/api/ai/unanswered')).json.some((u: any) => u.wa_id === '919811100001'), 'no longer unanswered');
+
+  // 3. Customer B asks the same kind of thing: the AI answers on its own, with only real buttons.
+  const b4 = sends().length;
+  await inbound('919811100002', 'Do you deliver in Mumbai?', 'Arjun');
+  await until(() => sends().slice(b4).some((c) => c.body.to === '919811100002'));
+  const reply = sends().slice(b4).find((c) => c.body.to === '919811100002')!;
+  assert.match(JSON.stringify(reply.body), /deliver across India in 2-3 days/);
+  assert.ok(!JSON.stringify(reply.body).includes('Not a real button'), 'invented buttons are dropped');
+  const lastCall = aiCalls.at(-1);
+  assert.match(lastCall.system, /We sell handmade candles/);
+  assert.match(lastCall.system, /deliver across India/);
+
+  // 4. Keyword rules still win over the AI.
+  const calls0 = aiCalls.length;
+  await inbound('919811100002', 'price', 'Arjun');
+  await wait(400);
+  assert.equal(aiCalls.length, calls0, 'a keyword message does not call the AI');
+
+  // 5. Teaching from Unanswered, and the dry-run test box.
+  await inbound('919811100003', 'Are your candles vegan?', 'Sana');
+  let u: any;
+  await until(async () => !!(u = (await call('GET', '/whatsapp/api/ai/unanswered')).json.find((x: any) => x.wa_id === '919811100003')));
+  assert.equal((await call('POST', `/whatsapp/api/ai/unanswered/${u.id}/teach`, { answer: 'Yes, 100% soy wax and vegan.' })).status, 200);
+  assert.ok((await call('GET', '/whatsapp/api/knowledge')).json.some((k: any) => /vegan/.test(k.question) && k.source === 'manual'));
+  const t = (await call('POST', '/whatsapp/api/ai/test', { text: 'thanks a lot' })).json;
+  assert.equal(t.confident, true);
+
+  await call('PUT', '/whatsapp/api/ai', { enabled: false });
 });

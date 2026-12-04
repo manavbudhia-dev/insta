@@ -504,8 +504,89 @@
     });
   }
 
+
+  // ---------------- AI assistant ----------------
+  async function ai() {
+    const [a, kn, un] = await Promise.all([api('/ai'), api('/knowledge'), api('/ai/unanswered')]);
+    const keyNote = a.keySource === 'own' ? 'Saved (encrypted). Leave empty to keep it.' : a.keySource === 'env' ? 'Using ANTHROPIC_API_KEY from the server.' : a.keySource === 'linkedin' ? 'Using the key saved in the LinkedIn section.' : 'Needed to turn the assistant on.';
+    main.innerHTML = `<div class="stack">
+      <div class="grid2">
+        <form class="panel f" id="ai-f"><h2>AI assistant</h2>
+          <p class="hint" style="margin:0">When a message matches no keyword rule, the assistant answers from your <b>business info</b> and <b>learned answers</b> below, in the customer's language (English, Hindi, Hinglish). If it is not sure, your fallback rule goes out instead and the question shows up under <b>Unanswered</b>. It never invents prices or promises.</p>
+          <label class="inline"><span class="switch"><input type="checkbox" name="enabled" ${a.enabled ? 'checked' : ''}><span></span></span>Assistant on</label>
+          <label class="inline"><span class="switch"><input type="checkbox" name="learn" ${a.learn ? 'checked' : ''}><span></span></span>Learn from my replies in the Inbox</label>
+          <label><span>About your business <span class="muted small">(what you sell, prices, hours, location, delivery, policies)</span></span><textarea name="business" rows="8" maxlength="8000" placeholder="Zeal Coder sets up WhatsApp, Instagram and n8n automations for small businesses in India.&#10;Setup starts at ₹… Monthly support ₹…&#10;Working hours: Mon–Sat 10am–7pm IST.&#10;Demo calls: 15 minutes on Google Meet.">${esc(a.business)}</textarea></label>
+          <label>Anthropic API key <span class="hint">${esc(keyNote)}</span><input type="password" name="key" autocomplete="off" placeholder="${a.keySource === 'own' ? '••••••••' : 'sk-ant-…'}"></label>
+          <div class="acts"><button class="btn wa-btn" type="submit">Save</button><span class="muted small">${num(a.knowledge)} learned answers · ${num(a.answered7d)} AI replies in 7 days</span></div>
+        </form>
+        <div class="panel f"><h2>Try it</h2>
+          <p class="hint" style="margin:0">Ask what a customer might ask. Nothing is sent to WhatsApp.</p>
+          <label>Customer message<textarea id="ai-q" rows="3" placeholder="Aap log Instagram automation bhi karte ho?"></textarea></label>
+          <div class="acts"><button class="btn wa-btn" type="button" id="ai-try">Ask the assistant</button></div>
+          <div id="ai-out"></div>
+        </div>
+      </div>
+      <div class="panel"><div class="panel-head"><div><h2>Unanswered</h2><p class="hint">Questions the assistant was not sure about. Answer one here (or reply in the Inbox) and it learns it for next time.</p></div></div>
+        <div class="list">${un.length ? un.map((u) => `<div class="row"><span class="dot warn">?</span><span class="txt" style="flex:1"><b style="white-space:normal">${esc(u.question)}</b><span>+${esc(u.wa_id)} · ${esc(ago(u.created_at))}${u.error ? ` · <span style="color:var(--bad)">${esc(u.error)}</span>` : ''}</span>
+            <span class="line" style="display:flex;gap:8px;margin-top:6px"><input type="text" data-ans="${u.id}" placeholder="Type the right answer…" style="flex:1"><button class="btn small wa-btn" type="button" data-teach="${u.id}">Teach</button><button class="btn small ghost" type="button" data-skip="${u.id}">Skip</button></span></span></div>`).join('') : '<div class="empty ok">Nothing waiting. 🎉</div>'}</div></div>
+      <div class="panel"><div class="panel-head"><div><h2>Learned answers</h2><p class="hint">What the assistant knows. "From a reply" ones were learned from your Inbox replies; edit or switch off anything that is wrong.</p></div><button class="btn wa-btn" id="kn-add" type="button">Add answer</button></div>
+        <div class="list">${kn.length ? kn.map((k) => `<div class="row rule">
+            <label class="switch" title="On / off"><input type="checkbox" data-kon="${k.id}" ${k.enabled ? 'checked' : ''}><span></span></label>
+            <div class="body"><b>${esc(k.question)}</b><div style="margin-top:4px"><span class="tag ${k.source === 'learned' ? 'ok' : ''}">${k.source === 'learned' ? 'From a reply' : 'Added by you'}</span><span class="tag">used ${num(k.uses)}×</span></div><p>${esc(k.answer)}</p></div>
+            <div class="acts"><button class="btn small" data-kedit="${k.id}" type="button">Edit</button><button class="btn small danger" data-kdel="${k.id}" type="button">Delete</button></div></div>`).join('') : '<div class="empty">Nothing learned yet. Add a few common questions, or just reply to customers in the Inbox.</div>'}</div></div>
+    </div>`;
+    $('#ai-f').onsubmit = run(async (e) => {
+      e.preventDefault();
+      const f = e.target;
+      const body = { business: f.business.value, learn: f.learn.checked };
+      if (f.key.value.trim()) body.key = f.key.value.trim();
+      await api('/ai', { method: 'PUT', body });
+      await api('/ai', { method: 'PUT', body: { enabled: f.enabled.checked } });
+      toast(f.enabled.checked ? 'AI assistant is on' : 'Saved');
+      ai();
+    });
+    $('#ai-try').onclick = run(async () => {
+      const q = $('#ai-q').value.trim();
+      if (!q) return;
+      $('#ai-try').disabled = true;
+      $('#ai-out').innerHTML = '<p class="hint">Thinking…</p>';
+      try {
+        const r = await api('/ai/test', { method: 'POST', body: { text: q } });
+        $('#ai-out').innerHTML = r.confident
+          ? `<div class="bubble out" style="max-width:100%">${esc(r.reply)}${r.buttons.length ? `<small>${r.buttons.map((b) => '▢ ' + esc(b)).join(' ')}</small>` : ''}</div>`
+          : '<p class="hint">Not sure: on WhatsApp your fallback rule would go out and this question would appear under Unanswered. Teach it with <b>Add answer</b>.</p>';
+      } finally {
+        $('#ai-try').disabled = false;
+      }
+    });
+    $$('[data-teach]').forEach((b) => (b.onclick = run(async () => {
+      const ans = $(`[data-ans="${b.dataset.teach}"]`).value.trim();
+      if (!ans) return toast('Type the answer first', true);
+      await api(`/ai/unanswered/${b.dataset.teach}/teach`, { method: 'POST', body: { answer: ans } });
+      toast('Learned');
+      ai();
+    })));
+    $$('[data-skip]').forEach((b) => (b.onclick = run(async () => { await api(`/ai/unanswered/${b.dataset.skip}/dismiss`, { method: 'POST' }); ai(); })));
+    $$('[data-kon]').forEach((el) => (el.onchange = run(async () => { await api(`/knowledge/${el.dataset.kon}`, { method: 'PUT', body: { enabled: el.checked } }); })));
+    $$('[data-kdel]').forEach((el) => (el.onclick = run(async () => { if (!confirm('Delete this answer?')) return; await api(`/knowledge/${el.dataset.kdel}`, { method: 'DELETE' }); ai(); })));
+    const form = (k) => modal(`<h2>${k ? 'Edit answer' : 'Teach an answer'}</h2><form class="f" id="kf">
+        <label>When a customer asks<input type="text" name="q" required maxlength="500" value="${esc(k?.question || '')}" placeholder="Do you work with clinics?"></label>
+        <label>Answer with<textarea name="a" required maxlength="2000" placeholder="Yes! We automate appointment reminders and enquiries for clinics…">${esc(k?.answer || '')}</textarea></label>
+        <div class="acts"><button class="btn wa-btn" type="submit">Save</button><button class="btn ghost" type="button" data-close>Cancel</button></div></form>`, (root, close) => {
+      $('#kf', root).onsubmit = run(async (e) => {
+        e.preventDefault();
+        const body = { question: e.target.q.value, answer: e.target.a.value };
+        await api(k ? `/knowledge/${k.id}` : '/knowledge', { method: k ? 'PUT' : 'POST', body });
+        close();
+        ai();
+      });
+    });
+    $('#kn-add').onclick = () => form(null);
+    $$('[data-kedit]').forEach((el) => (el.onclick = () => form(kn.find((k) => k.id === Number(el.dataset.kedit)))));
+  }
+
   // ---------------- router ----------------
-  const views = { overview, inbox, rules, broadcasts, templates, activity, settings };
+  const views = { overview, inbox, rules, ai, broadcasts, templates, activity, settings };
   const tab = () => (location.hash.slice(1).split('/')[0] || 'overview');
   async function route() {
     clearInterval(threadTimer);
