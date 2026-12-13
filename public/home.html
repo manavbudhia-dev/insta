@@ -80,6 +80,21 @@
         <div id="upcoming" class="list"><div class="skeleton"></div></div>
       </div>
     </section>
+
+    <section class="panel lf" id="lf" aria-labelledby="lf-title">
+      <div class="panel-head"><h2 id="lf-title">Send leads to LeadFinder</h2><span class="lf-state" id="lf-state"></span></div>
+      <p class="muted small">Everyone who messages you on Instagram or WhatsApp becomes a lead in LeadFinder, where you can score them, track the stage and find their email. Emails and phone numbers people type in chat are saved too.</p>
+      <form id="lf-form" class="lf-form" autocomplete="off">
+        <label>LeadFinder address<input name="url" type="url" placeholder="https://leads.zealcoder.in" inputmode="url"></label>
+        <label>Key <span class="muted small" id="lf-keyhint">From LeadFinder → Automation → Create Autopilot key</span><input name="token" type="password" placeholder="lf_…"></label>
+        <div class="lf-row">
+          <label class="switch"><input type="checkbox" name="instagram"><span class="track"></span>Instagram DMs and comments</label>
+          <label class="switch"><input type="checkbox" name="whatsapp"><span class="track"></span>WhatsApp messages</label>
+        </div>
+        <div class="lf-row"><button class="btn primary" type="submit" id="lf-save">Connect</button><button class="btn" type="button" id="lf-backfill" hidden>Send people from the last 90 days</button><button class="btn ghost" type="button" id="lf-off" hidden>Disconnect</button></div>
+      </form>
+      <p class="muted small" id="lf-last"></p>
+    </section>
   </div>
 
   <div id="toast" class="toast" hidden></div>

@@ -220,3 +220,14 @@ a.row:hover { border-color: var(--line-2); }
 @keyframes rot { to { transform: rotate(360deg); } }
 @media (max-width: 900px) { .studio-grid { grid-template-columns: minmax(0, 1fr); } }
 @media (max-width: 560px) { .qrow { flex-wrap: wrap; } .qrow .txt { flex-basis: 100%; order: 3; white-space: normal; } }
+
+/* LeadFinder connection */
+.lf { margin-top: 20px; }
+.lf-state { font-size: 12.5px; font-weight: 600; padding: 3px 10px; border-radius: 99px; background: var(--raise); color: var(--muted); }
+.lf-state.ok { background: var(--ok-bg); color: var(--ok); }
+.lf-form { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; margin-top: 14px; }
+.lf-form > label { display: grid; gap: 6px; font-weight: 600; font-size: 13px; }
+.lf-form input[type=url], .lf-form input[type=password] { height: 42px; border-radius: 11px; border: 1px solid var(--line-2); background: var(--bg); color: var(--text); padding: 0 12px; font: 14px var(--font); }
+.lf-row { grid-column: 1 / -1; display: flex; gap: 12px 22px; flex-wrap: wrap; align-items: center; }
+.lf-form .btn:disabled { opacity: .6; cursor: default; }
+@media (max-width: 700px) { .lf-form { grid-template-columns: 1fr; } }

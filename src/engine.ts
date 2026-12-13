@@ -3,6 +3,7 @@ import { getProfile, isOwnAccount, type IgError } from './instagram.js';
 import { flowCandidates, flowOnCooldown, resumeFromInbound, startRun } from './flows.js';
 import { enqueue, sendsInFlight } from './queue.js';
 import { emit, hookActive } from './outhook.js';
+import { leadFinderActive, pushLead } from './leadsync.js';
 
 export type TriggerType = 'dm' | 'comment' | 'story_reply' | 'story_mention' | 'welcome';
 
@@ -248,7 +249,7 @@ export async function handleMessaging(ev: MessagingEvent): Promise<void> {
   });
 
   // Look the sender up first when n8n is listening, so the event carries their username and name.
-  let contact = hookActive() ? await ensureProfile(up.contact) : up.contact;
+  let contact = hookActive() || leadFinderActive('instagram') ? await ensureProfile(up.contact) : up.contact;
   emit('message.received', {
     kind, text, mid: mid ?? null,
     attachments: attachmentTypes,
@@ -256,6 +257,7 @@ export async function handleMessaging(ev: MessagingEvent): Promise<void> {
     first_message: !priorInbound,
     contact: { igsid: senderId, username: contact.username, name: contact.name, is_new: up.isNew },
   });
+  pushLead({ channel: 'instagram', contact: senderId, username: contact.username, name: contact.name, text, kind });
 
   if (!opt('automation_enabled')) return;
   if (up.contact.paused_until > now) return;
@@ -337,6 +339,7 @@ export function handleComment(c: CommentEvent): void {
     text: c.text ?? '', comment_id: c.id, media_id: mediaId ?? null, parent_id: c.parent_id ?? null,
     contact: { igsid: fromId ?? null, username: username ?? null },
   });
+  pushLead({ channel: 'instagram', contact: contactId, username: username ?? null, text: c.text ?? '', kind: 'comment' });
 
   if (!opt('automation_enabled')) return;
   const rule = pickRule([...activeRules(), ...flowCandidates()], 'comment', c.text ?? '', mediaId);

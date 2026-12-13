@@ -9,6 +9,7 @@ import { emit } from './hook.js';
 import { enqueue } from './queue.js';
 import { upsertContact, waLog, waOpt } from './store.js';
 import { aiEnabled, askAi, logAiError } from './ai.js';
+import { pushLead } from '../leadsync.js';
 
 export interface WaRule {
   id: number; name: string; enabled: number; trigger_type: 'message' | 'welcome'; match_mode: 'contains' | 'exact' | 'any';
@@ -77,6 +78,7 @@ export function handleMessage(m: any, profileName: string | null): void {
   db.prepare("INSERT OR IGNORE INTO wa_messages (wa_id, direction, type, text, wamid, created_at) VALUES (?, 'in', ?, ?, ?, ?)").run(waId, String(m.type ?? 'text'), text, m.id, now);
   const contact = db.prepare('SELECT * FROM wa_contacts WHERE wa_id = ?').get(waId) as { name: string | null; paused_until: number; opted_out: number };
   emit('whatsapp.message.received', { wamid: m.id, type: m.type, text, contact: { wa_id: waId, name: contact.name, is_new: isNew } });
+  if (!contact.opted_out && !isWord(text, STOP_WORDS)) pushLead({ channel: 'whatsapp', contact: waId, name: contact.name, text, kind: 'message' });
 
   if (waOpt('wa_mark_read')) cloud.markRead(m.id).catch(() => undefined);
   if (m.type === 'reaction') return;

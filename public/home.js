@@ -515,6 +515,41 @@
       : '<div class="empty">Nothing scheduled. Open a scheduler to plan your next post.</div>';
   }
 
+  // ---------- LeadFinder connection ----------
+  function paintLf(v) {
+    const f = $('#lf-form');
+    f.url.value = v.url || '';
+    f.token.value = '';
+    f.token.placeholder = v.hasToken ? 'Saved (encrypted). Leave empty to keep it.' : 'lf_…';
+    f.instagram.checked = v.channels.includes('instagram');
+    f.whatsapp.checked = v.channels.includes('whatsapp');
+    $('#lf-state').textContent = v.connected ? 'Connected' : 'Not connected';
+    $('#lf-state').className = 'lf-state' + (v.connected ? ' ok' : '');
+    $('#lf-save').textContent = v.connected ? 'Save' : 'Connect';
+    $('#lf-backfill').hidden = $('#lf-off').hidden = !v.connected;
+    const last = v.last ? ` Last: ${v.last.ok ? esc(v.last.info) : '<span style="color:var(--bad)">' + esc(v.last.info) + '</span>'}, ${new Date(v.last.at).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' })}.` : '';
+    $('#lf-last').innerHTML = v.connected ? `${num(v.people)} people sent so far.${last}${v.pending ? ` ${v.pending} sending now…` : ''}` : '';
+  }
+  async function loadLf() { try { paintLf(await api('/leadfinder')); } catch { $('#lf').hidden = true; } }
+  $('#lf-form').onsubmit = async (e) => {
+    e.preventDefault();
+    const f = e.target, b = $('#lf-save');
+    b.disabled = true; b.textContent = 'Checking…';
+    try {
+      const v = await api('/leadfinder', { method: 'PUT', body: { url: f.url.value.trim(), token: f.token.value.trim() || undefined, channels: ['instagram', 'whatsapp'].filter((c) => f[c].checked) } });
+      paintLf(v);
+      toast(v.connected ? 'LeadFinder connected. New contacts will show up there as leads.' : 'LeadFinder disconnected');
+    } catch (err) { toast(err.message, true); b.textContent = 'Connect'; } finally { b.disabled = false; }
+  };
+  $('#lf-backfill').onclick = async () => {
+    try { const r = await api('/leadfinder/backfill', { method: 'POST', body: { days: 90 } }); toast(r.queued ? `Sending ${num(r.queued)} people to LeadFinder…` : 'Nobody new to send'); setTimeout(loadLf, 3000); }
+    catch (err) { toast(err.message, true); }
+  };
+  $('#lf-off').onclick = async () => {
+    if (!confirm('Stop sending new contacts to LeadFinder? Leads already there stay.')) return;
+    try { paintLf(await api('/leadfinder', { method: 'PUT', body: { url: '' } })); toast('LeadFinder disconnected'); } catch (err) { toast(err.message, true); }
+  };
+
   async function start() {
     const s = await safe(get('/api/session'));
     if (!s?.loggedIn) return showLogin(s);
@@ -535,7 +570,7 @@
       window.CALHOST.calendar.platforms = plats;
       await new Promise((res) => { const s = document.createElement('script'); s.src = '/calendar.js'; s.onload = s.onerror = res; document.body.appendChild(s); });
     }
-    await Promise.all([render(), loadCalendar(), on('linkedin') ? renderStudio() : null]);
+    await Promise.all([render(), loadCalendar(), on('linkedin') ? renderStudio() : null, loadLf()]);
   }
   setInterval(() => { if (!$('#hub').hidden && document.visibilityState === 'visible') render(); }, 60000);
   start();
