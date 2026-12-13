@@ -171,6 +171,7 @@ export function findContactDetails(text: string | null | undefined): { email: st
 export function pushLead(l: LeadInput): void {
   try {
     if (!leadFinderActive(l.channel)) return;
+    if (getSetting('lf_mode') === 'n8n') return; // the n8n Lead Router handles it (see leadrouter.ts)
     if (l.channel === 'instagram' && !l.username && !/^\d+$/.test(l.contact)) return; // nothing to recognise them by
     const found = findContactDetails(l.text);
     const prev = db.prepare('SELECT * FROM lf_sync WHERE channel = ? AND contact = ?').get(l.channel, l.contact) as
@@ -224,7 +225,7 @@ function view() {
   try { last = JSON.parse(getSetting('lf_last') || 'null'); } catch { /* ignore */ }
   return {
     url: c.url, hasToken: !!c.token, channels: c.channels, fromEnv: !!(process.env.LEADFINDER_URL && process.env.LEADFINDER_TOKEN),
-    connected: !!(c.url && c.token), sent: Number(getSetting('lf_sent', '0')), pending, last,
+    connected: !!(c.url && c.token), mode: getSetting('lf_mode') === 'n8n' ? 'n8n' : 'direct', sent: Number(getSetting('lf_sent', '0')), pending, last,
     people: (db.prepare('SELECT COUNT(*) AS n FROM lf_sync').get() as { n: number }).n,
   };
 }

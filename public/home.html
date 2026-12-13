@@ -94,6 +94,23 @@
         <div class="lf-row"><button class="btn primary" type="submit" id="lf-save">Connect</button><button class="btn" type="button" id="lf-backfill" hidden>Send people from the last 90 days</button><button class="btn ghost" type="button" id="lf-off" hidden>Disconnect</button></div>
       </form>
       <p class="muted small" id="lf-last"></p>
+
+      <div class="rt" id="rt" hidden>
+        <div class="panel-head"><h3>Lead Router in n8n <span class="muted small">· saves to LeadFinder + Google Sheet, Telegram alert for hot leads</span></h3><span class="lf-state" id="rt-state"></span></div>
+        <ol class="rt-steps muted small">
+          <li>In Telegram open <b>@BotFather</b>, send <code>/newbot</code>, copy the token. Then open your new bot and send it any message.</li>
+          <li>In your Google Sheet add a tab named <b>All Leads</b> and paste this header row in cell A1: <button type="button" class="btn small" id="rt-headers">Copy header row</button></li>
+          <li>Press <b>Build Lead Router</b>. It creates the workflow in n8n, publishes it and sends you a test message on Telegram.</li>
+        </ol>
+        <form id="rt-form" class="lf-form" autocomplete="off">
+          <label>n8n address<input name="baseUrl" type="url" placeholder="https://n8n.zealcoder.in"></label>
+          <label>n8n API key <span class="muted small" id="rt-keyhint">n8n → Settings → n8n API</span><input name="apiKey" type="password" placeholder="eyJ…"></label>
+          <label>Google Sheet link<input name="sheetUrl" type="url" placeholder="https://docs.google.com/spreadsheets/d/…"></label>
+          <label>Telegram bot token <span class="muted small" id="rt-bot"></span><input name="telegramToken" type="password" placeholder="123456789:AA…"></label>
+          <div class="lf-row"><button type="button" class="btn" id="rt-chat">Find my chat</button><span class="muted small" id="rt-chatname">No chat yet</span></div>
+          <div class="lf-row"><button class="btn primary" type="submit" id="rt-go">Build Lead Router</button><a class="btn ghost" id="rt-open" target="_blank" rel="noopener" hidden>Open in n8n</a><button class="btn ghost" type="button" id="rt-off" hidden>Turn off (send directly)</button></div>
+        </form>
+      </div>
     </section>
   </div>
 

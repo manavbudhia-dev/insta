@@ -8,6 +8,7 @@ import { clientsAvailable, clientsRouter } from './clients.js';
 import { checkToken, currentUser, endSession, isLoggedIn, login, logout, makeToken, passwordLoginEnabled, requireLogin } from './auth.js';
 import { googleRouter } from './google.js';
 import { leadFinderRouter } from './leadsync.js';
+import { routerRouter } from './leadrouter.js';
 import { alertRecipients, mailConfigured, notifyOwner, sendMail } from './mail.js';
 import { createLinkedInApp } from './linkedin/server.js';
 import { createWhatsAppApp } from './whatsapp/routes.js';
@@ -154,6 +155,7 @@ app.post('/api/mail/test', requireLogin, async (_req, res) => {
   }
 });
 // LeadFinder: Instagram and WhatsApp contacts become leads in the LeadFinder app.
+app.use('/api/leadfinder/router', requireLogin, routerRouter);
 app.use('/api/leadfinder', requireLogin, leadFinderRouter);
 app.get('/api/apps', requireLogin, (_req, res) => void res.json({ ...appsView(), clients: clientsAvailable() }));
 app.use('/api/clients', requireLogin, clientsRouter);

@@ -10,7 +10,7 @@ import { open, seal } from './vault.js';
  * The one thing it cannot do is the Google sign-in: that credential is made once in n8n by a person.
  */
 
-const SHEETS_CRED_TYPE = 'googleSheetsOAuth2Api';
+export const SHEETS_CRED_TYPE = 'googleSheetsOAuth2Api';
 
 /** What one-click setup builds. Instagram and WhatsApp share the n8n address, API key, Google Sheet and credential. */
 export interface SetupProfile {
@@ -97,7 +97,7 @@ export function n8nStatus(profile: SetupProfile = INSTAGRAM_PROFILE): N8nStatus 
   };
 }
 
-function normBase(raw: string): string {
+export function normBase(raw: string): string {
   let u: URL;
   try {
     u = new URL(raw.trim());
@@ -110,13 +110,13 @@ function normBase(raw: string): string {
   return u.origin + path;
 }
 
-function sheetId(url: string): string {
+export function sheetId(url: string): string {
   const m = /\/spreadsheets\/d\/([a-zA-Z0-9_-]{20,})/.exec(url);
   if (!m) throw new SetupError('Paste the full Google Sheet link (https://docs.google.com/spreadsheets/d/…)');
   return m[1];
 }
 
-async function n8n(base: string, key: string, method: string, path: string, body?: unknown): Promise<any> {
+export async function n8n(base: string, key: string, method: string, path: string, body?: unknown): Promise<any> {
   let res: Response;
   try {
     res = await fetch(`${base}/api/v1${path}`, {
@@ -144,7 +144,7 @@ async function n8n(base: string, key: string, method: string, path: string, body
 }
 
 /** The Google Sheets credential to use: the one picked before, else the first one in n8n. */
-async function findSheetsCredential(base: string, key: string, preferId?: string) {
+export async function findSheetsCredential(base: string, key: string, preferId?: string) {
   if (preferId) return { id: preferId, name: 'Google Sheets account' };
   try {
     const list = await n8n(base, key, 'GET', '/credentials?limit=250');

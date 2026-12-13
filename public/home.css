@@ -231,3 +231,10 @@ a.row:hover { border-color: var(--line-2); }
 .lf-row { grid-column: 1 / -1; display: flex; gap: 12px 22px; flex-wrap: wrap; align-items: center; }
 .lf-form .btn:disabled { opacity: .6; cursor: default; }
 @media (max-width: 700px) { .lf-form { grid-template-columns: 1fr; } }
+
+.rt { margin-top: 22px; padding-top: 20px; border-top: 1px solid var(--line); }
+.rt h3 { font-size: 15px; }
+.rt-steps { margin: 4px 0 0; padding-left: 20px; display: grid; gap: 6px; }
+.rt-steps code { background: var(--raise); padding: 1px 6px; border-radius: 6px; }
+.rt-steps .btn.small, .lf .btn.small { height: 28px; padding: 0 10px; font-size: 12.5px; vertical-align: middle; }
+.lf-form > label { align-self: end; }
