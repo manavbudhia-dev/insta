@@ -532,3 +532,35 @@ Layout: `src/linkedin/` (LinkedIn scheduler, mounted at `/linkedin` by `src/serv
 - **Messaging guardrails:** hourly cap, per-person hourly cap (default 10, stops reply loops), 24-hour window, de-duplication, and no retry of a send whose outcome is unknown. If Instagram reports a temporary block (code 368), automation switches itself off.
 - **Uploads:** images are re-encoded (strips metadata and payloads), videos are checked by file signature, media is served sandboxed, and total media size is capped (`MAX_MEDIA_MB`, default 5120).
 - **Container:** the app drops to an unprivileged user, the compose service is read-only with all capabilities dropped except what the entrypoint needs, and Caddy limits request size.
+
+## Send leads to LeadFinder
+
+Everyone who DMs you, comments on a post or messages your WhatsApp number can be sent to your
+[LeadFinder](https://github.com/manavbudhia-dev/leadfinder) app as a lead, where you score them, track the stage and
+find their email.
+
+1. In LeadFinder open **Automation → Get leads from your other apps → Create Autopilot key**.
+2. On this app's home page, under **Send leads to LeadFinder**, paste the LeadFinder address and the key and press
+   **Connect** (it checks both). Pick Instagram, WhatsApp or both.
+3. Optional: **Send people from the last 90 days** sends the contacts you already have.
+
+Each person is sent once. They are sent again when they type an email or phone number in the chat (they then move to
+*Interested* in LeadFinder) or write again after a week. STOP messages and opted-out WhatsApp contacts are never sent.
+Sending runs in the background with retries and never delays automatic replies. `LEADFINDER_URL` and
+`LEADFINDER_TOKEN` in `.env` also work instead of the home-page form.
+
+### Lead Router in n8n (recommended)
+
+The same card can build a **Lead Router** workflow in your n8n in one click: Instagram DMs and comments, WhatsApp
+messages and LinkedIn leads (from LeadFinder's Save button) all go into one n8n workflow that saves each person in
+LeadFinder, adds or updates their row in the **All Leads** tab of your Google Sheet, and sends you a **Telegram** alert
+when a lead turns Hot (they share an email or number, or ask about price, a demo, "kitna", ...).
+
+1. Telegram: open @BotFather, send `/newbot`, copy the token, then send your new bot any message.
+2. Google Sheet: add a tab **All Leads** and paste the header row (button **Copy header row**) in A1.
+3. Home page → **Lead Router in n8n**: n8n address, n8n API key, Sheet link, bot token → **Find my chat** →
+   **Build Lead Router**. A test message arrives on Telegram when it works.
+
+The LeadFinder key and bot token are stored as n8n credentials, not in the workflow. While the router runs, this app
+stops sending leads to LeadFinder directly; **Turn off** switches back. `n8n/lead-router.json` is the same workflow for
+importing by hand (fill in the URLs, chat id and credentials).

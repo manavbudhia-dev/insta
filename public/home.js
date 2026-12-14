@@ -515,6 +515,94 @@
       : '<div class="empty">Nothing scheduled. Open a scheduler to plan your next post.</div>';
   }
 
+  // ---------- LeadFinder connection ----------
+  function paintLf(v) {
+    const f = $('#lf-form');
+    f.url.value = v.url || '';
+    f.token.value = '';
+    f.token.placeholder = v.hasToken ? 'Saved (encrypted). Leave empty to keep it.' : 'lf_…';
+    f.instagram.checked = v.channels.includes('instagram');
+    f.whatsapp.checked = v.channels.includes('whatsapp');
+    $('#lf-state').textContent = v.connected ? 'Connected' : 'Not connected';
+    $('#lf-state').className = 'lf-state' + (v.connected ? ' ok' : '');
+    $('#lf-save').textContent = v.connected ? 'Save' : 'Connect';
+    $('#lf-backfill').hidden = $('#lf-off').hidden = !v.connected;
+    const last = v.last ? ` Last: ${v.last.ok ? esc(v.last.info) : '<span style="color:var(--bad)">' + esc(v.last.info) + '</span>'}, ${new Date(v.last.at).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' })}.` : '';
+    $('#lf-last').innerHTML = !v.connected ? '' : v.mode === 'n8n' ? 'Leads now go through your n8n Lead Router (below).' : `${num(v.people)} people sent so far.${last}${v.pending ? ` ${v.pending} sending now…` : ''}`;
+    $('#lf-backfill').hidden = !v.connected || v.mode === 'n8n';
+  }
+  async function loadLf() { try { const v = await api('/leadfinder'); paintLf(v); await loadRouter(v); } catch { $('#lf').hidden = true; } }
+
+  // ---------- Lead Router (n8n) ----------
+  let rtCols = [];
+  function paintRouter(r) {
+    const f = $('#rt-form');
+    if (!f.baseUrl.value) f.baseUrl.value = r.n8nBase || '';
+    if (!f.sheetUrl.value) f.sheetUrl.value = r.sheetUrl || '';
+    f.apiKey.placeholder = r.hasN8nKey ? 'Saved (encrypted). Leave empty to keep it.' : 'eyJ…';
+    f.telegramToken.placeholder = r.telegram.hasToken ? 'Saved (encrypted). Leave empty to keep it.' : '123456789:AA…';
+    $('#rt-bot').textContent = r.telegram.bot ? '@' + r.telegram.bot : '';
+    $('#rt-chatname').textContent = r.telegram.chatName ? `Alerts go to: ${r.telegram.chatName}` : 'No chat yet';
+    $('#rt-state').textContent = r.active ? 'Running' : 'Off';
+    $('#rt-state').className = 'lf-state' + (r.active ? ' ok' : '');
+    $('#rt-go').textContent = r.workflowId ? 'Update Lead Router' : 'Build Lead Router';
+    $('#rt-open').hidden = !r.workflowUrl; if (r.workflowUrl) $('#rt-open').href = r.workflowUrl;
+    $('#rt-off').hidden = !r.active;
+    rtCols = r.columns || [];
+  }
+  async function loadRouter(v) {
+    $('#rt').hidden = !v.connected;
+    if (!v.connected) return;
+    try { paintRouter(await api('/leadfinder/router')); } catch { $('#rt').hidden = true; }
+  }
+  $('#rt-headers').onclick = async () => {
+    const text = rtCols.join('\t');
+    try { await navigator.clipboard.writeText(text); toast('Header row copied. Paste it in cell A1 of the All Leads tab.'); }
+    catch { prompt('Copy this header row:', text); }
+  };
+  $('#rt-chat').onclick = async () => {
+    const b = $('#rt-chat'); b.disabled = true;
+    try {
+      const r = await api('/leadfinder/router/find-chat', { method: 'POST', body: { token: $('#rt-form').telegramToken.value.trim() } });
+      if (r.found) { $('#rt-chatname').textContent = `Alerts go to: ${r.chatName}`; toast(`Found your chat with @${r.bot}`); }
+      else toast(`Open @${r.bot} in Telegram, send it any message, then press Find my chat again.`, true);
+    } catch (err) { toast(err.message, true); } finally { b.disabled = false; }
+  };
+  $('#rt-form').onsubmit = async (e) => {
+    e.preventDefault();
+    const f = e.target, b = $('#rt-go'), label = b.textContent;
+    b.disabled = true; b.textContent = 'Building in n8n…';
+    try {
+      const r = await api('/leadfinder/router', { method: 'POST', body: { baseUrl: f.baseUrl.value.trim(), apiKey: f.apiKey.value.trim() || undefined, sheetUrl: f.sheetUrl.value.trim(), telegramToken: f.telegramToken.value.trim() || undefined } });
+      f.apiKey.value = ''; f.telegramToken.value = '';
+      paintRouter(r); loadLf();
+      if (r.needsGoogle) toast('Router built. Connect Google Sheets once in n8n (Credentials), then press Update Lead Router.', true);
+      else toast(r.tested ? 'Lead Router is live. Check Telegram for the test message.' : `Router built, but the test failed: ${r.testError}`, !r.tested);
+    } catch (err) { toast(err.message, true); b.textContent = label; } finally { b.disabled = false; }
+  };
+  $('#rt-off').onclick = async () => {
+    if (!confirm('Turn off the Lead Router? Leads will go straight to LeadFinder again (no sheet, no Telegram). The workflow stays in n8n.')) return;
+    try { paintRouter(await api('/leadfinder/router', { method: 'DELETE' })); loadLf(); toast('Lead Router off'); } catch (err) { toast(err.message, true); }
+  };
+  $('#lf-form').onsubmit = async (e) => {
+    e.preventDefault();
+    const f = e.target, b = $('#lf-save');
+    b.disabled = true; b.textContent = 'Checking…';
+    try {
+      const v = await api('/leadfinder', { method: 'PUT', body: { url: f.url.value.trim(), token: f.token.value.trim() || undefined, channels: ['instagram', 'whatsapp'].filter((c) => f[c].checked) } });
+      paintLf(v);
+      toast(v.connected ? 'LeadFinder connected. New contacts will show up there as leads.' : 'LeadFinder disconnected');
+    } catch (err) { toast(err.message, true); b.textContent = 'Connect'; } finally { b.disabled = false; }
+  };
+  $('#lf-backfill').onclick = async () => {
+    try { const r = await api('/leadfinder/backfill', { method: 'POST', body: { days: 90 } }); toast(r.queued ? `Sending ${num(r.queued)} people to LeadFinder…` : 'Nobody new to send'); setTimeout(loadLf, 3000); }
+    catch (err) { toast(err.message, true); }
+  };
+  $('#lf-off').onclick = async () => {
+    if (!confirm('Stop sending new contacts to LeadFinder? Leads already there stay.')) return;
+    try { paintLf(await api('/leadfinder', { method: 'PUT', body: { url: '' } })); toast('LeadFinder disconnected'); } catch (err) { toast(err.message, true); }
+  };
+
   async function start() {
     const s = await safe(get('/api/session'));
     if (!s?.loggedIn) return showLogin(s);
@@ -535,7 +623,7 @@
       window.CALHOST.calendar.platforms = plats;
       await new Promise((res) => { const s = document.createElement('script'); s.src = '/calendar.js'; s.onload = s.onerror = res; document.body.appendChild(s); });
     }
-    await Promise.all([render(), loadCalendar(), on('linkedin') ? renderStudio() : null]);
+    await Promise.all([render(), loadCalendar(), on('linkedin') ? renderStudio() : null, loadLf()]);
   }
   setInterval(() => { if (!$('#hub').hidden && document.visibilityState === 'visible') render(); }, 60000);
   start();
