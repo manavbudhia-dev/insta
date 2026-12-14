@@ -549,6 +549,11 @@
     $('#rt-open').hidden = !r.workflowUrl; if (r.workflowUrl) $('#rt-open').href = r.workflowUrl;
     $('#rt-off').hidden = !r.active;
     rtCols = r.columns || [];
+    $('#rt-zm').hidden = !(r.active && r.webhookUrl);
+    $('#rt-zm-copy').onclick = async () => {
+      try { await navigator.clipboard.writeText(r.webhookUrl); toast('Copied. Paste it in Zealmail → Webhooks.'); }
+      catch { prompt('Copy this address:', r.webhookUrl); }
+    };
   }
   async function loadRouter(v) {
     $('#rt').hidden = !v.connected;

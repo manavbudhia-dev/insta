@@ -88,7 +88,17 @@ test('builds, publishes and tests the Lead Router; Instagram, WhatsApp and LeadF
 
   const wf = workflows[r.workflowId!];
   const names = wf.nodes.map((n: any) => n.name);
-  for (const n of ['Lead comes in', 'Make it a lead', 'Save in LeadFinder', 'Row + alert', 'All Leads sheet', 'Telegram alert']) assert.ok(names.includes(n), n);
+  for (const n of ['Lead comes in', 'Make it a lead', 'Email sent from Zealmail?', 'Mark Contacted in LeadFinder', 'One item per lead', 'Save in LeadFinder', 'Row + alert', 'All Leads sheet', 'Telegram alert']) assert.ok(names.includes(n), n);
+  assert.equal(wf.nodes.find((x: any) => x.name === 'Mark Contacted in LeadFinder').parameters.url, `${BASE}/lf/api/leads/contacted`);
+  // every connection points at a node that exists
+  for (const [from, c] of Object.entries<any>(wf.connections)) {
+    assert.ok(names.includes(from), from);
+    for (const branch of c.main) for (const t of branch) assert.ok(names.includes(t.node), t.node);
+  }
+  // the "One item per lead" node splits LeadFinder's answer into one item per lead
+  const split = new Function('$input', wf.nodes.find((x: any) => x.name === 'One item per lead').parameters.jsCode);
+  const items = split({ all: () => [{ json: { app_url: 'https://lf', leads: [{ lead_id: 'a' }, { lead_id: 'b' }] } }] });
+  assert.deepEqual(items.map((i: any) => [i.json.lead.lead_id, i.json.message]), [['a', 'Email sent'], ['b', 'Email sent']]);
   const node = (n: string) => wf.nodes.find((x: any) => x.name === n);
   assert.equal(node('Save in LeadFinder').parameters.url, `${BASE}/lf/api/leads/inbound`);
   assert.equal(node('Telegram alert').parameters.chatId, '987654321');
@@ -139,6 +149,10 @@ test("the workflow's Code nodes: skip repeats, spot buying intent, shape the she
   assert.equal(run({ event: 'whatsapp.message.received', data: { text: 'STOP', contact: { wa_id: '919800000000' } } }).save, false);
   assert.equal(run({ event: 'reply.sent', data: {} }).save, false);
   assert.deepEqual([run({ event: 'router.test' }).hot, run({ event: 'lead.inbound', lead: { lead_id: 'x' } }).sheet], [true, true]);
+  // Zealmail sent an email -> mark Contacted
+  const zm = run({ type: 'message.outbound', data: { messageId: 'm1', to: '"Priya" <priya@glow.in>', cc: 'ops@x.com' } });
+  assert.deepEqual([zm.contacted, zm.save, zm.request.to], [true, false, '"Priya" <priya@glow.in>, ops@x.com']);
+  assert.equal(run({ type: 'message.inbound', data: { from: 'a@b.c' } }).contacted, false);
 
   const shape = new Function('$json', '$', '$now', R.shapeCode());
   const now = { setZone: () => ({ toFormat: () => '2026-12-13 23:10' }) };

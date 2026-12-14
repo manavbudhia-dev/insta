@@ -3,18 +3,18 @@
   "nodes": [
     {
       "parameters": {
-        "content": "## Lead Router\nInstagram DMs, comments and WhatsApp messages (from Autopilot) and LinkedIn leads (from LeadFinder) come in on one webhook.\nEach person is saved in **LeadFinder**, written to the **All Leads** sheet, and a **Telegram** alert goes out when a lead turns Hot.",
+        "content": "## Lead Router\nInstagram DMs, comments and WhatsApp messages (from Autopilot) and LinkedIn leads (from LeadFinder) come in on one webhook.\nEach person is saved in **LeadFinder**, written to the **All Leads** sheet, and a **Telegram** alert goes out when a lead turns Hot.\nWhen you email someone from **Zealmail**, their lead moves to **Contacted**.",
         "width": 560,
-        "height": 200,
+        "height": 220,
         "color": 6
       },
-      "id": "5dc70491-a255-48bd-bc41-595c4e13d603",
-      "name": "Note -80,-300",
+      "id": "ac7d4cfe-9b18-4aec-b2e9-6ea8193b5174",
+      "name": "Note -80,-340",
       "type": "n8n-nodes-base.stickyNote",
       "typeVersion": 1,
       "position": [
         -80,
-        -300
+        -340
       ]
     },
     {
@@ -23,7 +23,7 @@
         "path": "lead-router-CHANGE-ME",
         "options": {}
       },
-      "id": "60f5525e-36a4-47ce-a7a0-519cec86079c",
+      "id": "9a9e03d3-a7ff-489d-b037-a0faa94378b0",
       "name": "Lead comes in",
       "type": "n8n-nodes-base.webhook",
       "typeVersion": 2,
@@ -31,20 +31,99 @@
         0,
         0
       ],
-      "webhookId": "aedafa45-e5d4-43aa-ba85-09107978c096"
+      "webhookId": "d6187409-71bc-4304-9bb7-42b3aad15639"
     },
     {
       "parameters": {
         "mode": "runOnceForEachItem",
-        "jsCode": "// Turns an event from Autopilot or LeadFinder into a lead, and skips repeats.\nconst APP = \"https://insta.zealcoder.in\";\nconst b = $json.body || {};\nconst ev = b.event || '';\nconst d = b.data || {};\nconst out = { save: false, sheet: false, hot: false, test: false };\n\nif (ev === 'router.test') {\n  return { json: Object.assign(out, { test: true, hot: true, alert_text: '\\u2705 <b>Lead Router connected</b>\\nHot leads from Instagram, WhatsApp and LinkedIn will arrive here.' }) };\n}\n// Saved in LeadFinder itself (LinkedIn bookmark, email found): already stored there, just sheet + alert.\nif (ev === 'lead.inbound' || ev === 'lead.updated') {\n  return { json: Object.assign(out, { sheet: true, hot: !!b.became_hot, lead: b.lead, app_url: b.app_url, message: '' }) };\n}\n\nconst EMAIL = /[\\w.+'-]+@[\\w-]+(?:\\.[\\w-]+)*\\.[a-z]{2,}/i;\n// Buying words, English + Hinglish\nconst INTENT = /\\b(price|prices|pricing|cost|rate|rates|charges?|fees?|quote|quotation|buy|purchase|order|demo|interested|book|booking|kitna|kitne|kitni|daam|bhav|chahiye)\\b/i;\nfunction phoneIn(t) {\n  const raw = (t.replace(EMAIL, '').match(/(?:\\+?\\d[\\s-]?){10,14}\\d?/) || [''])[0];\n  const digits = raw.replace(/\\D/g, '');\n  const plus = raw.trim().startsWith('+');\n  const ok = (plus && digits.length >= 10 && digits.length <= 15) || /^[6-9]\\d{9}$/.test(digits) || /^91[6-9]\\d{9}$/.test(digits);\n  return ok ? (plus ? '+' : '') + digits : '';\n}\n\nlet lead, key;\nif (ev === 'message.received' || ev === 'comment.received') {\n  const c = d.contact || {};\n  const comment = ev === 'comment.received';\n  if (!c.username && !/^\\d+$/.test(c.igsid || '')) return { json: out };\n  lead = { channel: 'instagram', source: comment ? 'instagram-comment' : 'instagram', chat_url: APP + '/dm/#inbox' };\n  if (c.username) lead.instagram = c.username;\n  if (/^\\d+$/.test(c.igsid || '')) lead.instagram_id = c.igsid;\n  if (c.name) lead.name = c.name;\n  key = 'ig:' + (c.igsid || c.username);\n} else if (ev === 'whatsapp.message.received') {\n  const c = d.contact || {};\n  if (!c.wa_id) return { json: out };\n  lead = { channel: 'whatsapp', source: 'whatsapp', whatsapp: c.wa_id, chat_url: APP + '/whatsapp/#inbox/' + c.wa_id };\n  if (c.name) lead.name = c.name;\n  key = 'wa:' + c.wa_id;\n} else {\n  return { json: out }; // replies sent, failures, opt-outs: not leads\n}\n\nconst text = String(d.text || '').replace(/\\s+/g, ' ').trim().slice(0, 1000);\nif (/^(stop|unsubscribe|stop all|opt out|optout)$/i.test(text)) return { json: out };\nconst email = ((text.match(EMAIL) || [''])[0]).toLowerCase();\nconst phone = phoneIn(text);\nconst intent = INTENT.test(text);\n\n// Once a week per person, unless they now share an email, a number or a buying word.\nconst store = $getWorkflowStaticData('global');\nstore.seen = store.seen || {};\nconst now = Date.now();\nfor (const k of Object.keys(store.seen)) if (now - store.seen[k].t > 30 * 864e5) delete store.seen[k];\nconst prev = store.seen[key];\nconst fresh = (email && email !== (prev && prev.email)) || (phone && phone !== (prev && prev.phone)) || (intent && !(prev && prev.intent));\nif (prev && !fresh && now - prev.t < 7 * 864e5) return { json: out };\nstore.seen[key] = { t: now, email: email || (prev && prev.email) || '', phone: phone || (prev && prev.phone) || '', intent: intent || !!(prev && prev.intent) };\n\nif (text) lead.text = text;\nif (email) lead.email = email;\nif (phone) lead.phone = phone;\nlead.stage = email || phone || intent ? 'interested' : 'new';\nreturn { json: Object.assign(out, { save: true, request: lead, message: text }) };\n"
+        "jsCode": "// Turns an event from Autopilot or LeadFinder into a lead, and skips repeats.\nconst APP = \"https://insta.zealcoder.in\";\nconst b = $json.body || {};\nconst ev = b.event || '';\nconst d = b.data || {};\nconst out = { save: false, contacted: false, sheet: false, hot: false, test: false };\n\nif (ev === 'router.test') {\n  return { json: Object.assign(out, { test: true, hot: true, alert_text: '\\u2705 <b>Lead Router connected</b>\\nHot leads from Instagram, WhatsApp and LinkedIn will arrive here.' }) };\n}\n// Zealmail sent an email: mark those people Contacted in LeadFinder.\nif (b.type === 'message.outbound') {\n  const to = [d.to, d.cc].filter(Boolean).join(', ');\n  if (!to) return { json: out };\n  return { json: Object.assign(out, { contacted: true, request: { to: to, message_id: d.messageId || '' } }) };\n}\n// Saved in LeadFinder itself (LinkedIn bookmark, email found): already stored there, just sheet + alert.\nif (ev === 'lead.inbound' || ev === 'lead.updated') {\n  return { json: Object.assign(out, { sheet: true, hot: !!b.became_hot, lead: b.lead, app_url: b.app_url, message: '' }) };\n}\n\nconst EMAIL = /[\\w.+'-]+@[\\w-]+(?:\\.[\\w-]+)*\\.[a-z]{2,}/i;\n// Buying words, English + Hinglish\nconst INTENT = /\\b(price|prices|pricing|cost|rate|rates|charges?|fees?|quote|quotation|buy|purchase|order|demo|interested|book|booking|kitna|kitne|kitni|daam|bhav|chahiye)\\b/i;\nfunction phoneIn(t) {\n  const raw = (t.replace(EMAIL, '').match(/(?:\\+?\\d[\\s-]?){10,14}\\d?/) || [''])[0];\n  const digits = raw.replace(/\\D/g, '');\n  const plus = raw.trim().startsWith('+');\n  const ok = (plus && digits.length >= 10 && digits.length <= 15) || /^[6-9]\\d{9}$/.test(digits) || /^91[6-9]\\d{9}$/.test(digits);\n  return ok ? (plus ? '+' : '') + digits : '';\n}\n\nlet lead, key;\nif (ev === 'message.received' || ev === 'comment.received') {\n  const c = d.contact || {};\n  const comment = ev === 'comment.received';\n  if (!c.username && !/^\\d+$/.test(c.igsid || '')) return { json: out };\n  lead = { channel: 'instagram', source: comment ? 'instagram-comment' : 'instagram', chat_url: APP + '/dm/#inbox' };\n  if (c.username) lead.instagram = c.username;\n  if (/^\\d+$/.test(c.igsid || '')) lead.instagram_id = c.igsid;\n  if (c.name) lead.name = c.name;\n  key = 'ig:' + (c.igsid || c.username);\n} else if (ev === 'whatsapp.message.received') {\n  const c = d.contact || {};\n  if (!c.wa_id) return { json: out };\n  lead = { channel: 'whatsapp', source: 'whatsapp', whatsapp: c.wa_id, chat_url: APP + '/whatsapp/#inbox/' + c.wa_id };\n  if (c.name) lead.name = c.name;\n  key = 'wa:' + c.wa_id;\n} else {\n  return { json: out }; // replies sent, failures, opt-outs: not leads\n}\n\nconst text = String(d.text || '').replace(/\\s+/g, ' ').trim().slice(0, 1000);\nif (/^(stop|unsubscribe|stop all|opt out|optout)$/i.test(text)) return { json: out };\nconst email = ((text.match(EMAIL) || [''])[0]).toLowerCase();\nconst phone = phoneIn(text);\nconst intent = INTENT.test(text);\n\n// Once a week per person, unless they now share an email, a number or a buying word.\nconst store = $getWorkflowStaticData('global');\nstore.seen = store.seen || {};\nconst now = Date.now();\nfor (const k of Object.keys(store.seen)) if (now - store.seen[k].t > 30 * 864e5) delete store.seen[k];\nconst prev = store.seen[key];\nconst fresh = (email && email !== (prev && prev.email)) || (phone && phone !== (prev && prev.phone)) || (intent && !(prev && prev.intent));\nif (prev && !fresh && now - prev.t < 7 * 864e5) return { json: out };\nstore.seen[key] = { t: now, email: email || (prev && prev.email) || '', phone: phone || (prev && prev.phone) || '', intent: intent || !!(prev && prev.intent) };\n\nif (text) lead.text = text;\nif (email) lead.email = email;\nif (phone) lead.phone = phone;\nlead.stage = email || phone || intent ? 'interested' : 'new';\nreturn { json: Object.assign(out, { save: true, request: lead, message: text }) };\n"
       },
-      "id": "e641c3c6-dcf9-4466-b9b3-8e83785c9e17",
+      "id": "80af7532-fa6c-492b-95fa-5cd3660db254",
       "name": "Make it a lead",
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
       "position": [
         220,
         0
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "c1",
+              "leftValue": "={{ $json.contacted }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "4398fa5d-1502-4480-a45d-84ce9fde198a",
+      "name": "Email sent from Zealmail?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        440,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://leads.zealcoder.in/api/leads/contacted",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($json.request) }}",
+        "options": {
+          "timeout": 15000
+        }
+      },
+      "id": "a1db4960-b562-4f97-b28a-c2d959cff0d2",
+      "name": "Mark Contacted in LeadFinder",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        680,
+        -300
+      ],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 5000,
+      "onError": "continueRegularOutput",
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "",
+          "name": "LeadFinder key"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "// One item per lead that was emailed, so each sheet row is updated.\nreturn $input.all().flatMap((i) => (i.json.leads || []).map((lead) => ({ json: { lead, app_url: i.json.app_url, became_hot: false, message: 'Email sent' } })));"
+      },
+      "id": "905bdc2f-7b10-405c-9e76-8fc2fe1460aa",
+      "name": "One item per lead",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        920,
+        -300
       ]
     },
     {
@@ -72,13 +151,13 @@
         },
         "options": {}
       },
-      "id": "82ff2420-3f69-4500-aee5-9f76c9ec8309",
+      "id": "22b36785-c33b-4582-a400-4167a330880f",
       "name": "New for LeadFinder?",
       "type": "n8n-nodes-base.if",
       "typeVersion": 2.2,
       "position": [
-        440,
-        0
+        680,
+        100
       ]
     },
     {
@@ -94,13 +173,13 @@
           "timeout": 15000
         }
       },
-      "id": "46efce94-bd3f-4c7c-a97f-8a93f3fbc70a",
+      "id": "a7dd596b-15b0-444c-9589-080b6176b395",
       "name": "Save in LeadFinder",
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.2,
       "position": [
-        680,
-        -100
+        920,
+        0
       ],
       "retryOnFail": true,
       "maxTries": 3,
@@ -116,14 +195,14 @@
     {
       "parameters": {
         "mode": "runOnceForEachItem",
-        "jsCode": "// LeadFinder's answer -> one sheet row + the Telegram alert text.\nif ($json.test) return { json: { sheet: false, hot: true, alert_text: $json.alert_text } };\nconst lead = $json.lead;\nif (!lead) return { json: { sheet: false, hot: false } }; // skipped, or LeadFinder could not be reached (n8n shows the error)\nlet message = '';\ntry { message = $('Make it a lead').item.json.message || ''; } catch (e) { /* came from LeadFinder */ }\nconst esc = (s) => String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');\nconst ch = (lead.channels || [])[0] || null;\nconst NAMES = { instagram: 'Instagram', whatsapp: 'WhatsApp', linkedin: 'LinkedIn' };\nconst channel = ch ? NAMES[ch.channel] || ch.channel : (String(lead.source || '').startsWith('website') ? 'Website' : 'Email finder');\nconst handle = !ch ? '' : ch.channel === 'instagram' ? '@' + ch.handle : ch.channel === 'whatsapp' ? '+' + ch.handle : ch.handle;\nconst wa = (lead.channels || []).find((c) => c.channel === 'whatsapp');\nconst STATUS = { valid: 'Verified', risky: 'Unsure', not_found: 'Not found', invalid: 'Invalid', phone: 'Phone only', social: 'No email yet' };\nconst STAGE = { '': 'New', contacted: 'Contacted', interested: 'Interested', replied: 'Replied', closed: 'Closed' };\nconst name = [lead.first_name, lead.last_name].filter(Boolean).join(' ');\nconst app = $json.app_url || '';\nconst row = {\n  'Lead ID': lead.lead_id,\n  'Updated': $now.setZone('Asia/Kolkata').toFormat('yyyy-MM-dd HH:mm'),\n  'Name': name,\n  'Channel': channel,\n  'Handle': handle,\n  'Email': lead.email || '',\n  'Phone': wa ? '+' + wa.handle : '',\n  'Status': STATUS[lead.status] || lead.status || '',\n  'Score': lead.score,\n  'Temperature': lead.temp ? lead.temp.charAt(0).toUpperCase() + lead.temp.slice(1) : '',\n  'Stage': STAGE[lead.pipeline || ''] || lead.pipeline,\n  'Last message': message,\n  'Profile': ch ? ch.url : '',\n  'LeadFinder': app ? app + '/#/leads' : '',\n};\nconst lines = [\n  '\\ud83d\\udd25 <b>Hot lead: ' + esc(name || handle || lead.email) + '</b>',\n  esc(channel) + (handle ? ' \\u00b7 ' + esc(handle) : '') + ' \\u00b7 score ' + lead.score + '/100',\n];\nif (lead.email) lines.push('\\u2709\\ufe0f ' + esc(lead.email));\nif (message) lines.push('\\ud83d\\udcac \\u201c' + esc(message.slice(0, 300)) + '\\u201d');\nconst links = [];\nif (ch && ch.url) links.push('<a href=\"' + esc(ch.url) + '\">' + (ch.channel === 'whatsapp' ? 'Chat on WhatsApp' : 'Open ' + esc(channel)) + '</a>');\nif (app) links.push('<a href=\"' + esc(app) + '/#/leads\">Open in LeadFinder</a>');\nif (links.length) lines.push(links.join(' \\u00b7 '));\nreturn { json: { sheet: true, hot: !!$json.became_hot || !!$json.hot, row, alert_text: lines.join('\\n') } };\n"
+        "jsCode": "// LeadFinder's answer -> one sheet row + the Telegram alert text.\nif ($json.test) return { json: { sheet: false, hot: true, alert_text: $json.alert_text } };\nconst lead = $json.lead;\nif (!lead) return { json: { sheet: false, hot: false } }; // skipped, or LeadFinder could not be reached (n8n shows the error)\nlet message = $json.message || '';\nif (!message) { try { message = $('Make it a lead').item.json.message || ''; } catch (e) { /* came from LeadFinder */ } }\nconst esc = (s) => String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');\nconst ch = (lead.channels || [])[0] || null;\nconst NAMES = { instagram: 'Instagram', whatsapp: 'WhatsApp', linkedin: 'LinkedIn' };\nconst channel = ch ? NAMES[ch.channel] || ch.channel : (String(lead.source || '').startsWith('website') ? 'Website' : 'Email finder');\nconst handle = !ch ? '' : ch.channel === 'instagram' ? '@' + ch.handle : ch.channel === 'whatsapp' ? '+' + ch.handle : ch.handle;\nconst wa = (lead.channels || []).find((c) => c.channel === 'whatsapp');\nconst STATUS = { valid: 'Verified', risky: 'Unsure', not_found: 'Not found', invalid: 'Invalid', phone: 'Phone only', social: 'No email yet' };\nconst STAGE = { '': 'New', contacted: 'Contacted', interested: 'Interested', replied: 'Replied', closed: 'Closed' };\nconst name = [lead.first_name, lead.last_name].filter(Boolean).join(' ');\nconst app = $json.app_url || '';\nconst row = {\n  'Lead ID': lead.lead_id,\n  'Updated': $now.setZone('Asia/Kolkata').toFormat('yyyy-MM-dd HH:mm'),\n  'Name': name,\n  'Channel': channel,\n  'Handle': handle,\n  'Email': lead.email || '',\n  'Phone': wa ? '+' + wa.handle : '',\n  'Status': STATUS[lead.status] || lead.status || '',\n  'Score': lead.score,\n  'Temperature': lead.temp ? lead.temp.charAt(0).toUpperCase() + lead.temp.slice(1) : '',\n  'Stage': STAGE[lead.pipeline || ''] || lead.pipeline,\n  'Last message': message,\n  'Profile': ch ? ch.url : '',\n  'LeadFinder': app ? app + '/#/leads' : '',\n};\nconst lines = [\n  '\\ud83d\\udd25 <b>Hot lead: ' + esc(name || handle || lead.email) + '</b>',\n  esc(channel) + (handle ? ' \\u00b7 ' + esc(handle) : '') + ' \\u00b7 score ' + lead.score + '/100',\n];\nif (lead.email) lines.push('\\u2709\\ufe0f ' + esc(lead.email));\nif (message) lines.push('\\ud83d\\udcac \\u201c' + esc(message.slice(0, 300)) + '\\u201d');\nconst links = [];\nif (ch && ch.url) links.push('<a href=\"' + esc(ch.url) + '\">' + (ch.channel === 'whatsapp' ? 'Chat on WhatsApp' : 'Open ' + esc(channel)) + '</a>');\nif (app) links.push('<a href=\"' + esc(app) + '/#/leads\">Open in LeadFinder</a>');\nif (links.length) lines.push(links.join(' \\u00b7 '));\nreturn { json: { sheet: true, hot: !!$json.became_hot || !!$json.hot, row, alert_text: lines.join('\\n') } };\n"
       },
-      "id": "38b2a76c-c739-43ff-93ae-8570fd6467a9",
+      "id": "3b1105c5-534e-43f1-a722-b1ca24b3df51",
       "name": "Row + alert",
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
       "position": [
-        920,
+        1160,
         0
       ]
     },
@@ -152,12 +231,12 @@
         },
         "options": {}
       },
-      "id": "315c449b-075f-4950-afe1-f5e301acee33",
+      "id": "d04f7320-162a-4565-8e27-a29c852f3a0b",
       "name": "Add to sheet?",
       "type": "n8n-nodes-base.if",
       "typeVersion": 2.2,
       "position": [
-        1140,
+        1380,
         -100
       ]
     },
@@ -326,12 +405,12 @@
         },
         "options": {}
       },
-      "id": "6c3aa694-6785-45be-bb7e-a212826a2c9d",
+      "id": "7251678f-042b-44b4-8f27-4e953aaf87df",
       "name": "All Leads sheet",
       "type": "n8n-nodes-base.googleSheets",
       "typeVersion": 4.5,
       "position": [
-        1380,
+        1620,
         -120
       ],
       "onError": "continueRegularOutput",
@@ -367,12 +446,12 @@
         },
         "options": {}
       },
-      "id": "7d5d0640-d0e5-457b-a9a6-cd3f7e45d93d",
+      "id": "3434eda9-4d2d-4498-8a09-09122741bdca",
       "name": "Hot lead?",
       "type": "n8n-nodes-base.if",
       "typeVersion": 2.2,
       "position": [
-        1140,
+        1380,
         120
       ]
     },
@@ -386,15 +465,15 @@
           "disable_web_page_preview": true
         }
       },
-      "id": "3d79e28e-4053-474f-8441-e36121f9c672",
+      "id": "3bfef83f-3ac3-4c64-a080-4e45dffaab03",
       "name": "Telegram alert",
       "type": "n8n-nodes-base.telegram",
       "typeVersion": 1.2,
       "position": [
-        1380,
+        1620,
         100
       ],
-      "webhookId": "6796e808-d5a4-4590-a433-cb06ac3b6754",
+      "webhookId": "f0d31155-e515-4d89-9a3b-abc91efe0548",
       "credentials": {
         "telegramApi": {
           "id": "",
@@ -419,7 +498,47 @@
       "main": [
         [
           {
+            "node": "Email sent from Zealmail?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Email sent from Zealmail?": {
+      "main": [
+        [
+          {
+            "node": "Mark Contacted in LeadFinder",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
             "node": "New for LeadFinder?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Mark Contacted in LeadFinder": {
+      "main": [
+        [
+          {
+            "node": "One item per lead",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "One item per lead": {
+      "main": [
+        [
+          {
+            "node": "Row + alert",
             "type": "main",
             "index": 0
           }

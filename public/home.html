@@ -108,6 +108,7 @@
           <label>Google Sheet link<input name="sheetUrl" type="url" placeholder="https://docs.google.com/spreadsheets/d/…"></label>
           <label>Telegram bot token <span class="muted small" id="rt-bot"></span><input name="telegramToken" type="password" placeholder="123456789:AA…"></label>
           <div class="lf-row"><button type="button" class="btn" id="rt-chat">Find my chat</button><span class="muted small" id="rt-chatname">No chat yet</span></div>
+          <div class="lf-row rt-zm" id="rt-zm" hidden><span class="muted small"><b>Zealmail → Contacted:</b> in Zealmail open <b>Webhooks</b> → <b>Add webhook</b>, paste this address and tick only <b>message.outbound</b>. Then every email you send moves that lead to Contacted.</span><button type="button" class="btn small" id="rt-zm-copy">Copy address</button></div>
           <div class="lf-row"><button class="btn primary" type="submit" id="rt-go">Build Lead Router</button><a class="btn ghost" id="rt-open" target="_blank" rel="noopener" hidden>Open in n8n</a><button class="btn ghost" type="button" id="rt-off" hidden>Turn off (send directly)</button></div>
         </form>
       </div>
