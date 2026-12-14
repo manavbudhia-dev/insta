@@ -561,6 +561,10 @@ when a lead turns Hot (they share an email or number, or ask about price, a demo
 3. Home page → **Lead Router in n8n**: n8n address, n8n API key, Sheet link, bot token → **Find my chat** →
    **Build Lead Router**. A test message arrives on Telegram when it works.
 
+**Zealmail → Contacted:** after the router is built, the card shows its address. In Zealmail open Webhooks → Add
+webhook, paste it and tick only `message.outbound`. Every email you send from Zealmail then moves that person's lead to
+*Contacted* in LeadFinder (never backwards) and updates their sheet row.
+
 The LeadFinder key and bot token are stored as n8n credentials, not in the workflow. While the router runs, this app
 stops sending leads to LeadFinder directly; **Turn off** switches back. `n8n/lead-router.json` is the same workflow for
 importing by hand (fill in the URLs, chat id and credentials).

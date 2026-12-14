@@ -4,7 +4,8 @@
  *   1. turns it into a lead (and skips repeats: once a week per person, unless they share an email / phone / buying intent),
  *   2. saves it in LeadFinder (which de-duplicates people and scores them),
  *   3. adds or updates its row in the "All Leads" tab of the Google Sheet,
- *   4. sends a Telegram alert when a lead turns Hot.
+ *   4. sends a Telegram alert when a lead turns Hot,
+ *   5. moves a lead to Contacted when you email them from Zealmail (its message.outbound webhook).
  * Built through n8n's public API with the n8n address, API key, Google Sheet and Google credential the one-click
  * n8n setup already uses. Running it again updates the same workflow and credentials.
  */
@@ -68,10 +69,16 @@ const APP = ${JSON.stringify(appUrl)};
 const b = $json.body || {};
 const ev = b.event || '';
 const d = b.data || {};
-const out = { save: false, sheet: false, hot: false, test: false };
+const out = { save: false, contacted: false, sheet: false, hot: false, test: false };
 
 if (ev === 'router.test') {
   return { json: Object.assign(out, { test: true, hot: true, alert_text: '\\u2705 <b>Lead Router connected</b>\\nHot leads from Instagram, WhatsApp and LinkedIn will arrive here.' }) };
+}
+// Zealmail sent an email: mark those people Contacted in LeadFinder.
+if (b.type === 'message.outbound') {
+  const to = [d.to, d.cc].filter(Boolean).join(', ');
+  if (!to) return { json: out };
+  return { json: Object.assign(out, { contacted: true, request: { to: to, message_id: d.messageId || '' } }) };
 }
 // Saved in LeadFinder itself (LinkedIn bookmark, email found): already stored there, just sheet + alert.
 if (ev === 'lead.inbound' || ev === 'lead.updated') {
@@ -139,8 +146,8 @@ export function shapeCode(): string {
 if ($json.test) return { json: { sheet: false, hot: true, alert_text: $json.alert_text } };
 const lead = $json.lead;
 if (!lead) return { json: { sheet: false, hot: false } }; // skipped, or LeadFinder could not be reached (n8n shows the error)
-let message = '';
-try { message = $('Make it a lead').item.json.message || ''; } catch (e) { /* came from LeadFinder */ }
+let message = $json.message || '';
+if (!message) { try { message = $('Make it a lead').item.json.message || ''; } catch (e) { /* came from LeadFinder */ } }
 const esc = (s) => String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 const ch = (lead.channels || [])[0] || null;
 const NAMES = { instagram: 'Instagram', whatsapp: 'WhatsApp', linkedin: 'LinkedIn' };
@@ -210,7 +217,7 @@ export function buildRouterWorkflow(p: RouterParts) {
   return {
     name: ROUTER_NAME,
     nodes: [
-      sticky('## Lead Router\nInstagram DMs, comments and WhatsApp messages (from Autopilot) and LinkedIn leads (from LeadFinder) come in on one webhook.\nEach person is saved in **LeadFinder**, written to the **All Leads** sheet, and a **Telegram** alert goes out when a lead turns Hot.', [-80, -300], 560, 200, 6),
+      sticky('## Lead Router\nInstagram DMs, comments and WhatsApp messages (from Autopilot) and LinkedIn leads (from LeadFinder) come in on one webhook.\nEach person is saved in **LeadFinder**, written to the **All Leads** sheet, and a **Telegram** alert goes out when a lead turns Hot.\nWhen you email someone from **Zealmail**, their lead moves to **Contacted**.', [-80, -340], 560, 220, 6),
       {
         parameters: { httpMethod: 'POST', path: p.path, options: {} },
         id: id(), name: 'Lead comes in', type: 'n8n-nodes-base.webhook', typeVersion: 2, position: [0, 0], webhookId: id(),
@@ -219,7 +226,23 @@ export function buildRouterWorkflow(p: RouterParts) {
         parameters: { mode: 'runOnceForEachItem', jsCode: intakeCode(p.appUrl) },
         id: id(), name: 'Make it a lead', type: 'n8n-nodes-base.code', typeVersion: 2, position: [220, 0],
       },
-      ifNode('New for LeadFinder?', '$json.save', [440, 0]),
+      ifNode('Email sent from Zealmail?', '$json.contacted', [440, 0]),
+      {
+        parameters: {
+          method: 'POST', url: `${p.lfUrl}/api/leads/contacted`,
+          authentication: 'genericCredentialType', genericAuthType: 'httpHeaderAuth',
+          sendBody: true, specifyBody: 'json', jsonBody: '={{ JSON.stringify($json.request) }}',
+          options: { timeout: 15000 },
+        },
+        id: id(), name: 'Mark Contacted in LeadFinder', type: 'n8n-nodes-base.httpRequest', typeVersion: 4.2, position: [680, -300],
+        retryOnFail: true, maxTries: 3, waitBetweenTries: 5000, onError: 'continueRegularOutput',
+        credentials: { httpHeaderAuth: p.creds.leadfinder },
+      },
+      {
+        parameters: { jsCode: "// One item per lead that was emailed, so each sheet row is updated.\nreturn $input.all().flatMap((i) => (i.json.leads || []).map((lead) => ({ json: { lead, app_url: i.json.app_url, became_hot: false, message: 'Email sent' } })));" },
+        id: id(), name: 'One item per lead', type: 'n8n-nodes-base.code', typeVersion: 2, position: [920, -300],
+      },
+      ifNode('New for LeadFinder?', '$json.save', [680, 100]),
       {
         parameters: {
           method: 'POST', url: `${p.lfUrl}/api/leads/inbound`,
@@ -227,15 +250,15 @@ export function buildRouterWorkflow(p: RouterParts) {
           sendBody: true, specifyBody: 'json', jsonBody: '={{ JSON.stringify($json.request) }}',
           options: { timeout: 15000 },
         },
-        id: id(), name: 'Save in LeadFinder', type: 'n8n-nodes-base.httpRequest', typeVersion: 4.2, position: [680, -100],
+        id: id(), name: 'Save in LeadFinder', type: 'n8n-nodes-base.httpRequest', typeVersion: 4.2, position: [920, 0],
         retryOnFail: true, maxTries: 3, waitBetweenTries: 5000, onError: 'continueRegularOutput',
         credentials: { httpHeaderAuth: p.creds.leadfinder },
       },
       {
         parameters: { mode: 'runOnceForEachItem', jsCode: shapeCode() },
-        id: id(), name: 'Row + alert', type: 'n8n-nodes-base.code', typeVersion: 2, position: [920, 0],
+        id: id(), name: 'Row + alert', type: 'n8n-nodes-base.code', typeVersion: 2, position: [1160, 0],
       },
-      ifNode('Add to sheet?', '$json.sheet', [1140, -100]),
+      ifNode('Add to sheet?', '$json.sheet', [1380, -100]),
       {
         parameters: {
           operation: 'appendOrUpdate',
@@ -249,23 +272,26 @@ export function buildRouterWorkflow(p: RouterParts) {
           },
           options: {},
         },
-        id: id(), name: 'All Leads sheet', type: 'n8n-nodes-base.googleSheets', typeVersion: 4.5, position: [1380, -120],
+        id: id(), name: 'All Leads sheet', type: 'n8n-nodes-base.googleSheets', typeVersion: 4.5, position: [1620, -120],
         onError: 'continueRegularOutput',
         ...(p.creds.sheets ? { credentials: { [SHEETS_CRED_TYPE]: p.creds.sheets } } : {}),
       },
-      ifNode('Hot lead?', '$json.hot', [1140, 120]),
+      ifNode('Hot lead?', '$json.hot', [1380, 120]),
       {
         parameters: {
           chatId: p.chatId, text: '={{ $json.alert_text }}',
           additionalFields: { appendAttribution: false, parse_mode: 'HTML', disable_web_page_preview: true },
         },
-        id: id(), name: 'Telegram alert', type: 'n8n-nodes-base.telegram', typeVersion: 1.2, position: [1380, 100], webhookId: id(),
+        id: id(), name: 'Telegram alert', type: 'n8n-nodes-base.telegram', typeVersion: 1.2, position: [1620, 100], webhookId: id(),
         credentials: { telegramApi: p.creds.telegram },
       },
     ],
     connections: {
       'Lead comes in': { main: [[{ node: 'Make it a lead', type: 'main', index: 0 }]] },
-      'Make it a lead': { main: [[{ node: 'New for LeadFinder?', type: 'main', index: 0 }]] },
+      'Make it a lead': { main: [[{ node: 'Email sent from Zealmail?', type: 'main', index: 0 }]] },
+      'Email sent from Zealmail?': { main: [[{ node: 'Mark Contacted in LeadFinder', type: 'main', index: 0 }], [{ node: 'New for LeadFinder?', type: 'main', index: 0 }]] },
+      'Mark Contacted in LeadFinder': { main: [[{ node: 'One item per lead', type: 'main', index: 0 }]] },
+      'One item per lead': { main: [[{ node: 'Row + alert', type: 'main', index: 0 }]] },
       'New for LeadFinder?': { main: [[{ node: 'Save in LeadFinder', type: 'main', index: 0 }], [{ node: 'Row + alert', type: 'main', index: 0 }]] },
       'Save in LeadFinder': { main: [[{ node: 'Row + alert', type: 'main', index: 0 }]] },
       'Row + alert': { main: [[{ node: 'Add to sheet?', type: 'main', index: 0 }, { node: 'Hot lead?', type: 'main', index: 0 }]] },
