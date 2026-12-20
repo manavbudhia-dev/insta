@@ -26,9 +26,9 @@ function safeEqual(a: string, b: string): boolean {
 
 export function validSignature(raw: Buffer, header: string | undefined): boolean {
   if (!header?.startsWith('sha256=')) return false;
-  if (!config.metaAppSecret) return false;
-  const digest = 'sha256=' + crypto.createHmac('sha256', config.metaAppSecret).update(raw).digest('hex');
-  return safeEqual(digest, header);
+  // Facebook Login webhooks are signed with the Meta app secret, Instagram Login ones with the Instagram app secret.
+  return [config.metaAppSecret, config.igAppSecret].filter(Boolean)
+    .some((secret) => safeEqual('sha256=' + crypto.createHmac('sha256', secret).update(raw).digest('hex'), header));
 }
 
 /** POST /webhook — event notifications. Acknowledge fast, process afterwards. */

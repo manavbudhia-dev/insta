@@ -16,10 +16,21 @@ export const config = {
   metaAppSecret: env('META_APP_SECRET'),
   /** Login configuration ID from "API setup with Unified login" > Configure your app. */
   metaConfigId: env('META_CONFIG_ID'),
+  /**
+   * Instagram API with Instagram Login (optional, recommended for clients): "Instagram app ID" and "Instagram app secret"
+   * from the Meta dashboard > Instagram use case > API setup with Instagram login. With these set, clients connect by
+   * signing in with Instagram alone: no Facebook account or Page needed.
+   */
+  igAppId: env('IG_APP_ID'),
+  igAppSecret: env('IG_APP_SECRET'),
   webhookVerifyToken: env('WEBHOOK_VERIFY_TOKEN'),
   graphVersion: env('GRAPH_VERSION', 'v27.0'),
   /** Overridable for tests only. */
   graphBase: env('GRAPH_BASE', 'https://graph.facebook.com').replace(/\/+$/, ''),
+  /** Instagram Login hosts. Overridable for tests only. */
+  igGraphBase: env('IG_GRAPH_BASE', 'https://graph.instagram.com').replace(/\/+$/, ''),
+  igApiBase: env('IG_API_BASE', 'https://api.instagram.com').replace(/\/+$/, ''),
+  igAuthorizeBase: env('IG_AUTHORIZE_BASE', 'https://www.instagram.com').replace(/\/+$/, ''),
   /** Worker tick intervals (ms); lowered in tests. */
   queueTickMs: Number(env('QUEUE_TICK_MS', '2000')),
   sendGapMs: Number(env('SEND_GAP_MS', '1500')),
@@ -64,7 +75,15 @@ export const googleConfigured = (): boolean => !!(config.googleClientId && confi
 /** Permissions the login configuration must include (chosen in the Meta dashboard, not in the URL). */
 export const PERMISSIONS = ['instagram_basic', 'instagram_manage_messages', 'instagram_manage_comments', 'instagram_content_publish', 'instagram_manage_insights'];
 
-export const WEBHOOK_FIELDS = ['messages', 'messaging_postbacks', 'comments'];
+/** Scopes requested by Instagram Login (sent in the authorize URL). */
+export const IG_LOGIN_SCOPES = [
+  'instagram_business_basic', 'instagram_business_manage_messages', 'instagram_business_manage_comments',
+  'instagram_business_content_publish', 'instagram_business_manage_insights',
+];
+
+export const igLoginConfigured = (): boolean => !!(config.igAppId && config.igAppSecret);
+
+export const WEBHOOK_FIELDS =['messages', 'messaging_postbacks', 'comments'];
 
 export function assertConfig(): void {
   const missing: string[] = [];

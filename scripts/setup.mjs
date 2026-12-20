@@ -39,7 +39,7 @@ function readEnvFile(file) {
 
 const ORDER = [
   'BASE_URL', 'ADMIN_PASSWORD', 'SESSION_SECRET', 'WEBHOOK_VERIFY_TOKEN',
-  'META_APP_ID', 'META_APP_SECRET', 'META_CONFIG_ID', 'GRAPH_VERSION',
+  'META_APP_ID', 'META_APP_SECRET', 'META_CONFIG_ID', 'IG_APP_ID', 'IG_APP_SECRET', 'GRAPH_VERSION',
 ];
 
 // ------------------------------------------------------------------ wizard

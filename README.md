@@ -113,6 +113,24 @@ Then:
 7. **Generate access tokens → Add account:** invite your Instagram account as an **Instagram Tester**, then accept in
    Instagram on the web (Settings → Website permissions → Apps and websites → Tester Invites).
 
+#### Instagram Login (recommended for clients)
+
+With Instagram Login, a client connects by signing in with Instagram and tapping **Allow**: no Facebook
+account, Page or business portfolio needed. Their account must be a Business or Creator account.
+
+1. In the same use case open **API setup with Instagram login**.
+2. Under **Add required messaging permissions** add `instagram_business_basic`, `instagram_business_manage_messages`,
+   `instagram_business_manage_comments`, `instagram_business_content_publish` and `instagram_business_manage_insights`.
+3. Copy **Instagram app ID** and **Instagram app secret** → `IG_APP_ID` and `IG_APP_SECRET` in `.env`.
+4. **Set up Instagram business login → Business login settings → OAuth redirect URIs:** add
+   `https://insta.zealcoder.in/auth/instagram/login-callback` (and the same path on every client subdomain).
+5. **Configure webhooks** in this section too: same callback URL and verify token, fields `messages`,
+   `messaging_postbacks`, `comments`. Webhooks are signed with the Instagram app secret; both secrets are accepted.
+
+"Connect" then opens Instagram's login; "Use Facebook instead" keeps Facebook Login available. Tokens last 60 days
+and are refreshed automatically. Until **App Review** grants Advanced Access to the `instagram_business_*`
+permissions, only accounts added as Instagram Testers (or with a role on the app) can connect.
+
 Leave the webhook step until the app is running (step 5 below), because Meta checks the URL immediately.
 
 ### 4. Deploy

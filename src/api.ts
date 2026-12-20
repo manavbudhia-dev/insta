@@ -5,7 +5,7 @@ import express, { type Request, type Response } from 'express';
 import multer from 'multer';
 import { currentUser } from './auth.js';
 import sharp from 'sharp';
-import { config, PERMISSIONS } from './config.js';
+import { config, IG_LOGIN_SCOPES, igLoginConfigured, PERMISSIONS } from './config.js';
 import { db, DEFAULTS, getSetting, log, opt, redact, setSetting } from './db.js';
 import { clip, parseRule } from './engine.js';
 import { getFlow, GraphError, sanitizeGraph, validateGraph, type Graph } from './flows.js';
@@ -62,6 +62,9 @@ api.get('/status', h(() => {
       https: config.baseUrl.startsWith('https://'),
       webhookUrl: config.webhookCallbackUrl,
       redirectUri: `${config.baseUrl}/auth/instagram/callback`,
+      igLogin: igLoginConfigured(),
+      igRedirectUri: `${config.baseUrl}/auth/instagram/login-callback`,
+      igScopes: IG_LOGIN_SCOPES,
       privacyUrl: `${config.baseUrl}/privacy`,
     },
     account: connected()
@@ -71,6 +74,7 @@ api.get('/status', h(() => {
           picture: getSetting('ig_picture'),
           followers: Number(getSetting('ig_followers', '0')),
           tokenExpiresAt: Number(getSetting('ig_token_expires_at', '0')),
+          login: getSetting('ig_login') === 'instagram' ? 'instagram' : 'facebook',
           webhooksSubscribed: getSetting('webhooks_subscribed'),
           webhooks: wh,
           id: getSetting('ig_user_id'),

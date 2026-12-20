@@ -157,6 +157,8 @@ WEBHOOK_VERIFY_TOKEN=$(envget .env WEBHOOK_VERIFY_TOKEN)
 META_APP_ID=$(envget .env META_APP_ID)
 META_APP_SECRET=$(envget .env META_APP_SECRET)
 META_CONFIG_ID=$(envget .env META_CONFIG_ID)
+IG_APP_ID=$(envget .env IG_APP_ID)
+IG_APP_SECRET=$(envget .env IG_APP_SECRET)
 GRAPH_VERSION=$(envget .env GRAPH_VERSION)
 CONTROL_SECRET=$(rand 48)
 EOF
@@ -182,7 +184,13 @@ Client "$name" is ready.
   Instagram : @$ig (only this account can be connected here)
   Tools     : all on. Switch them per client on $MAIN_URL/clients
 
-Next:
+Next (with Instagram Login, IG_APP_ID set: the easy way):
+  1. You: Meta dashboard -> API setup with Instagram login -> Business login settings -> add the redirect URI
+     https://$name.$ROOT_DOMAIN/auth/instagram/login-callback once.
+  2. Client: open the dashboard above, tap "Continue with Instagram", sign in as @$ig and tap Allow. Done.
+     (Their account must be Business or Creator; until App Review is approved it must also be an Instagram Tester.)
+
+Next (Facebook Login only):
   1. Client: Meta Business Settings -> Partners -> share the Instagram account @$ig with your business portfolio,
      and turn on "Allow access to messages" in the Instagram app.
   2. You: assign @$ig to your system user, open the dashboard above, Connect with Instagram (or paste the
