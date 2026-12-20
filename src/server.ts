@@ -1,7 +1,7 @@
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import express from 'express';
-import { assertConfig, config, googleConfigured, igLoginConfigured } from './config.js';
+import { assertConfig, config, googleConfigured } from './config.js';
 import { api } from './api.js';
 import { appEnabled, appsView, controlRouter, lastActivity, type AppId } from './apps.js';
 import { clientsAvailable, clientsRouter } from './clients.js';
@@ -13,7 +13,7 @@ import { alertRecipients, mailConfigured, notifyOwner, sendMail } from './mail.j
 import { createLinkedInApp } from './linkedin/server.js';
 import { createWhatsAppApp } from './whatsapp/routes.js';
 import { db, getSetting, log, redact } from './db.js';
-import { authorizeUrl, exchangeCode, exchangeIgCode, igAuthorizeUrl, sealStoredToken, startWebhookWatch } from './instagram.js';
+import { authorizeUrl, exchangeCode, sealStoredToken, startWebhookWatch } from './instagram.js';
 import { startFlowTimer } from './flows.js';
 import { startSnapshots } from './insights.js';
 import { startPoller } from './poller.js';
@@ -162,22 +162,13 @@ app.use('/api/clients', requireLogin, clientsRouter);
 
 // Instagram OAuth. The state is a signed, short-lived token minted only for a signed-in admin,
 // so the callback (a cross-site redirect that carries no session cookie) is still protected.
-// Instagram Login is used when IG_APP_ID/IG_APP_SECRET are set (clients sign in with Instagram alone);
-// `?via=facebook` (or no Instagram app keys) uses Facebook Login for Business instead.
-app.get('/auth/instagram', requireLogin, (req, res) => {
-  const fbReady = !!(config.metaAppId && config.metaAppSecret && config.metaConfigId);
-  const useInstagram = igLoginConfigured() && (req.query.via !== 'facebook' || !fbReady);
-  if (useInstagram) return void res.redirect(igAuthorizeUrl(makeToken('oauth-ig', 10 * 60_000)));
-  if (!fbReady) {
-    res.status(400).send('Set IG_APP_ID and IG_APP_SECRET (Instagram Login) or META_APP_ID, META_APP_SECRET and META_CONFIG_ID in .env first.');
+app.get('/auth/instagram', requireLogin, (_req, res) => {
+  if (!config.metaAppId || !config.metaAppSecret || !config.metaConfigId) {
+    res.status(400).send('Set META_APP_ID, META_APP_SECRET and META_CONFIG_ID in .env first.');
     return;
   }
   res.redirect(authorizeUrl(makeToken('oauth', 10 * 60_000)));
 });
-const connectFailed = (res: express.Response, e: unknown) => {
-  log('error', `Instagram connect failed: ${(e as Error).message}`);
-  res.redirect(`/dm/?error=${encodeURIComponent(redact((e as Error).message))}`);
-};
 app.get('/auth/instagram/callback', async (req, res) => {
   const fail = (msg: string) => res.redirect(`/dm/?error=${encodeURIComponent(msg)}`);
   if (req.query.error) return fail(String(req.query.error_description ?? req.query.error));
@@ -186,21 +177,8 @@ app.get('/auth/instagram/callback', async (req, res) => {
     await exchangeCode(String(req.query.code ?? ''));
     res.redirect('/dm/?connected=1');
   } catch (e) {
-    connectFailed(res, e);
-  }
-});
-app.get('/auth/instagram/login-callback', async (req, res) => {
-  const fail = (msg: string) => res.redirect(`/dm/?error=${encodeURIComponent(msg)}`);
-  if (req.query.error) {
-    // Pressing "Not now" on Instagram's screen is not an error worth alarming anyone about.
-    return fail(req.query.error_reason === 'user_denied' ? 'Instagram connection was cancelled' : String(req.query.error_description ?? req.query.error));
-  }
-  if (!checkToken('oauth-ig', String(req.query.state ?? ''))) return fail('Login link expired — please try connecting again');
-  try {
-    await exchangeIgCode(String(req.query.code ?? ''));
-    res.redirect('/dm/?connected=1');
-  } catch (e) {
-    connectFailed(res, e);
+    log('error', `Instagram connect failed: ${(e as Error).message}`);
+    fail(redact((e as Error).message));
   }
 });
 

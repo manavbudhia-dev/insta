@@ -1,18 +1,12 @@
 /**
- * Two ways to connect an Instagram professional account:
+ * Instagram API with Unified Login (built on Facebook Login for Business).
  *
- * 1. Facebook Login for Business ("facebook"): facebook.com OAuth dialog with a `config_id`.
- *    Token: a Business Integration System User Access Token (META app ID and secret). Host: graph.facebook.com.
- *    The Instagram account must be linked to a Facebook Page in a business portfolio.
- * 2. Instagram Login ("instagram", easiest for clients): instagram.com OAuth with instagram_business_* scopes.
- *    Token: a long-lived Instagram user token (60 days, refreshed automatically). Host: graph.instagram.com.
- *    No Facebook account or Page needed.
- *
- * The same paths (/{ig-id}/messages, /{ig-id}/media, /{comment-id}/replies …) work on both hosts, so every call
- * goes through `request`, which picks the host for the connected account.
+ * - Login: facebook.com OAuth dialog with a `config_id`; the person signs in with Instagram or Facebook.
+ * - Token: a Business Integration System User Access Token, exchanged with the META app ID and secret.
+ * - Host: graph.facebook.com. `/me` is the system user, so every call uses the Instagram account ID.
  */
 import crypto from 'node:crypto';
-import { config, IG_LOGIN_SCOPES, WEBHOOK_FIELDS } from './config.js';
+import { config, WEBHOOK_FIELDS } from './config.js';
 import { db, delSetting, getSetting, log, redact, setSetting } from './db.js';
 import { isSealed, open as openSecret, seal } from './vault.js';
 
@@ -68,21 +62,13 @@ export function acct(): string {
 }
 
 type Params = Record<string, string | number | boolean | undefined>;
-export type LoginKind = 'facebook' | 'instagram';
-
-/** How the connected account logged in. Accounts connected before Instagram Login existed are "facebook". */
-export function loginKind(): LoginKind {
-  return getSetting('ig_login') === 'instagram' ? 'instagram' : 'facebook';
-}
-const hostBase = (host: LoginKind) => (host === 'instagram' ? config.igGraphBase : config.graphBase);
 
 async function request<T = any>(
   method: 'GET' | 'POST',
   path: string,
-  opts: { query?: Params; body?: unknown; accessToken?: string | null; host?: LoginKind } = {},
+  opts: { query?: Params; body?: unknown; accessToken?: string | null } = {},
 ): Promise<T> {
-  const host = opts.host ?? loginKind();
-  const url = new URL(`${hostBase(host)}/${config.graphVersion}${path}`);
+  const url = new URL(`${config.graphBase}/${config.graphVersion}${path}`);
   for (const [k, v] of Object.entries(opts.query ?? {})) {
     if (v !== undefined) url.searchParams.set(k, String(v));
   }
@@ -90,8 +76,8 @@ async function request<T = any>(
   const headers: Record<string, string> = {};
   if (accessToken) {
     headers.Authorization = `Bearer ${accessToken}`;
-    // Required when the Meta app has "Require App Secret" on; harmless otherwise. Not used by graph.instagram.com.
-    if (host === 'facebook' && config.metaAppSecret) {
+    // Required when the Meta app has "Require App Secret" on; harmless otherwise.
+    if (config.metaAppSecret) {
       url.searchParams.set('appsecret_proof', crypto.createHmac('sha256', config.metaAppSecret).update(accessToken).digest('hex'));
     }
   }
@@ -135,7 +121,7 @@ export const ig = {
   /** Follow a full `paging.next` URL returned by the API. */
   next: async <T = any>(url: string): Promise<T> => {
     const u = new URL(url);
-    if (u.origin !== new URL(hostBase(loginKind())).origin) throw new IgError('Unexpected paging URL', 400);
+    if (u.origin !== new URL(config.graphBase).origin) throw new IgError('Unexpected paging URL', 400);
     const path = u.pathname.replace(/^\/v[\d.]+/, '');
     const query = Object.fromEntries(u.searchParams);
     delete query.access_token;
@@ -167,129 +153,14 @@ export async function exchangeCode(code: string): Promise<void> {
   const base = { client_id: config.metaAppId, client_secret: config.metaAppSecret, code };
   let res: { access_token: string; expires_in?: number };
   try {
-    res = await request('GET', '/oauth/access_token', { query: { ...base, redirect_uri: redirectUri() }, accessToken: null, host: 'facebook' });
+    res = await request('GET', '/oauth/access_token', { query: { ...base, redirect_uri: redirectUri() }, accessToken: null });
   } catch (e) {
     // Meta's Unified Login sample omits redirect_uri; fall back to that form if the standard one is refused.
     if ((e as IgError).status >= 500) throw e;
-    res = await request('GET', '/oauth/access_token', { query: base, accessToken: null, host: 'facebook' });
+    res = await request('GET', '/oauth/access_token', { query: base, accessToken: null });
   }
   if (!res.access_token) throw new Error('Meta did not return an access token');
   await saveToken(res.access_token, res.expires_in);
-}
-
-// ---------- Instagram Login (no Facebook account or Page needed) ----------
-
-export function igRedirectUri(): string {
-  return `${config.baseUrl}/auth/instagram/login-callback`;
-}
-
-/** instagram.com login dialog. `force_reauth` lets someone sign in with a different Instagram account. */
-export function igAuthorizeUrl(state: string): string {
-  const u = new URL(`${config.igAuthorizeBase}/oauth/authorize`);
-  u.searchParams.set('client_id', config.igAppId);
-  u.searchParams.set('redirect_uri', igRedirectUri());
-  u.searchParams.set('response_type', 'code');
-  u.searchParams.set('scope', IG_LOGIN_SCOPES.join(','));
-  u.searchParams.set('force_reauth', 'true');
-  u.searchParams.set('state', state);
-  return u.toString();
-}
-
-async function igFetch(url: URL, init: RequestInit = {}): Promise<any> {
-  let res: Response;
-  try {
-    res = await fetch(url, { ...init, signal: AbortSignal.timeout(30_000) });
-  } catch (e) {
-    throw new IgError(`Network error: ${(e as Error).message}`, 503);
-  }
-  const text = await res.text();
-  let json: any = {};
-  try {
-    json = text ? JSON.parse(text) : {};
-  } catch {
-    /* non-JSON body */
-  }
-  if (!res.ok || json.error || json.error_message) {
-    const err = typeof json.error === 'object' ? json.error : {};
-    const message = err.message ?? json.error_message ?? (typeof json.error === 'string' ? json.error : '') ?? '';
-    throw new IgError(message || `HTTP ${res.status}: ${text.slice(0, 200)}`, res.status, err.code ?? json.code, err.error_subcode);
-  }
-  return json;
-}
-
-/** Code → short-lived token (api.instagram.com) → long-lived 60-day token (graph.instagram.com). */
-export async function exchangeIgCode(code: string): Promise<void> {
-  const form = new URLSearchParams({
-    client_id: config.igAppId, client_secret: config.igAppSecret, grant_type: 'authorization_code',
-    redirect_uri: igRedirectUri(), code: code.replace(/#_$/, ''),
-  });
-  const short = await igFetch(new URL(`${config.igApiBase}/oauth/access_token`), { method: 'POST', body: form });
-  // Meta has returned both { access_token, … } and { data: [{ access_token, … }] }.
-  const shortToken: string = short.access_token ?? short.data?.[0]?.access_token ?? '';
-  if (!shortToken) throw new Error('Instagram did not return an access token');
-  const long = new URL(`${config.igGraphBase}/access_token`);
-  long.searchParams.set('grant_type', 'ig_exchange_token');
-  long.searchParams.set('client_secret', config.igAppSecret);
-  long.searchParams.set('access_token', shortToken);
-  const res = await igFetch(long);
-  if (!res.access_token) throw new Error('Instagram did not return a long-lived access token');
-  await saveIgToken(res.access_token, Number(res.expires_in) || 60 * 86400);
-}
-
-/** Stores an Instagram Login token and makes its account the active one. */
-export async function saveIgToken(accessToken: string, expiresInSec: number): Promise<void> {
-  const me = await request<{ user_id?: string; id?: string; username?: string; account_type?: string }>('GET', '/me', {
-    query: { fields: 'user_id,username,account_type' },
-    accessToken,
-    host: 'instagram',
-  });
-  // user_id is the professional account ID used by webhooks and the Messaging API.
-  const id = String(me.user_id ?? me.id ?? '');
-  if (!id) throw new Error('Instagram did not say which account signed in');
-  if (me.account_type && !/BUSINESS|MEDIA_CREATOR|CREATOR/i.test(me.account_type)) {
-    throw new Error('This is a personal Instagram account. Switch it to a Business or Creator account in the Instagram app (Settings → Account type and tools), then connect again.');
-  }
-  const account = { id, username: me.username ?? '' };
-  const lock = config.igAccountLock;
-  if (lock.length && !lock.includes(account.id) && !lock.includes(account.username.toLowerCase())) {
-    throw new Error(`This workspace is set up for @${lock.join(', @')}. Sign in with that Instagram account.`);
-  }
-  setSetting('ig_login', 'instagram');
-  setSetting('ig_token', seal(accessToken));
-  setSetting('ig_token_saved_at', Date.now());
-  setSetting('ig_token_expires_at', Date.now() + expiresInSec * 1000);
-  setSetting('client_business_id', '');
-  setSetting('ig_accounts', JSON.stringify([account]));
-  if (!getSetting('connected_at')) setSetting('connected_at', Date.now());
-  await selectAccount(account.id);
-}
-
-let refreshing: Promise<void> | null = null;
-/**
- * Instagram Login tokens last 60 days and can be refreshed once they are 24 hours old.
- * Refreshed when 20 days or fewer remain, so a working account never needs reconnecting.
- */
-export function refreshIgToken(): Promise<void> {
-  if (loginKind() !== 'instagram' || !connected()) return Promise.resolve();
-  const savedAt = Number(getSetting('ig_token_saved_at', '0'));
-  const expires = Number(getSetting('ig_token_expires_at', '0'));
-  if (Date.now() - savedAt < 86400_000 || (expires && expires - Date.now() > 20 * 86400_000)) return Promise.resolve();
-  refreshing ??= (async () => {
-    try {
-      const u = new URL(`${config.igGraphBase}/refresh_access_token`);
-      u.searchParams.set('grant_type', 'ig_refresh_token');
-      u.searchParams.set('access_token', token());
-      const res = await igFetch(u);
-      if (!res.access_token) throw new Error('no token in the response');
-      setSetting('ig_token', seal(res.access_token));
-      setSetting('ig_token_saved_at', Date.now());
-      setSetting('ig_token_expires_at', Date.now() + (Number(res.expires_in) || 60 * 86400) * 1000);
-      log('info', 'Refreshed the Instagram access token');
-    } catch (e) {
-      log('warn', `Could not refresh the Instagram access token (will retry): ${redact((e as Error).message)}`);
-    }
-  })().finally(() => { refreshing = null; });
-  return refreshing;
 }
 
 export interface IgAccount {
@@ -306,12 +177,10 @@ export async function saveToken(accessToken: string, expiresInSec?: number): Pro
   const me = await request<{ id: string; client_business_id?: string }>('GET', '/me', {
     query: { fields: 'client_business_id' },
     accessToken,
-    host: 'facebook',
   }).catch(() => ({ id: '', client_business_id: '' }));
   const list = await request<{ data?: IgAccount[] }>('GET', '/me/assigned_instagram_accounts', {
     query: { fields: 'id,username' },
     accessToken,
-    host: 'facebook',
   });
   const all = (list.data ?? []).map((a) => ({ id: String(a.id), username: a.username ?? '' }));
   // A client instance only ever sees its own client's account, even when the token can reach others.
@@ -333,7 +202,6 @@ export async function saveToken(accessToken: string, expiresInSec?: number): Pro
       const dbg = await request<{ data?: { expires_at?: number } }>('GET', '/debug_token', {
         query: { input_token: accessToken, access_token: `${config.metaAppId}|${config.metaAppSecret}` },
         accessToken: null,
-        host: 'facebook',
       });
       if (dbg.data?.expires_at) expiresAt = dbg.data.expires_at * 1000;
     } catch {
@@ -341,7 +209,6 @@ export async function saveToken(accessToken: string, expiresInSec?: number): Pro
     }
   }
 
-  setSetting('ig_login', 'facebook');
   setSetting('ig_token', seal(accessToken));
   setSetting('ig_token_saved_at', Date.now());
   setSetting('ig_token_expires_at', expiresAt);
@@ -395,9 +262,6 @@ export async function selectAccount(id: string): Promise<void> {
 
 // ---------- webhook subscription: checked with Meta and repaired automatically ----------
 
-/** Instagram Login subscribes through /me; Facebook Login through the account ID. */
-const subPath = () => (loginKind() === 'instagram' ? '/me/subscribed_apps' : `${acct()}/subscribed_apps`);
-
 const fieldNames = (list: unknown): string[] =>
   (Array.isArray(list) ? list : []).map((f: any) => (typeof f === 'string' ? f : f?.name)).filter(Boolean);
 
@@ -408,14 +272,13 @@ const fieldNames = (list: unknown): string[] =>
 async function readSubscription(): Promise<string[] | null> {
   let res: any;
   try {
-    res = await ig.get(subPath());
+    res = await ig.get(`${acct()}/subscribed_apps`);
   } catch (e) {
     if ((e as IgError).authFailure) throw e;
     return null;
   }
   if (!Array.isArray(res?.data)) return null;
-  const ours = [config.metaAppId, config.igAppId].filter(Boolean);
-  const mine = res.data.find((d: any) => ours.includes(String(d?.id))) ?? (res.data.length === 1 ? res.data[0] : undefined);
+  const mine = res.data.find((d: any) => String(d?.id) === config.metaAppId) ?? (res.data.length === 1 ? res.data[0] : undefined);
   return mine ? fieldNames(mine.subscribed_fields) : [];
 }
 
@@ -429,7 +292,6 @@ async function readAppSubscription(): Promise<void> {
     const res = await request<{ data?: any[] }>('GET', `/${config.metaAppId}/subscriptions`, {
       query: { access_token: `${config.metaAppId}|${config.metaAppSecret}` },
       accessToken: null,
-      host: 'facebook',
     });
     const s = (res.data ?? []).find((x) => x?.object === 'instagram');
     setSetting('app_webhook', JSON.stringify({
@@ -447,7 +309,7 @@ async function doEnsure(reason: 'connect' | 'check' | 'manual'): Promise<void> {
     const missing = () => WEBHOOK_FIELDS.filter((f) => !(fields ?? []).includes(f));
     if (fields === null || missing().length) {
       const before = fields === null ? 'unknown' : missing().join(', ');
-      await ig.post(subPath(), undefined, { subscribed_fields: WEBHOOK_FIELDS.join(',') });
+      await ig.post(`${acct()}/subscribed_apps`, undefined, { subscribed_fields: WEBHOOK_FIELDS.join(',') });
       fields = (await readSubscription()) ?? [...WEBHOOK_FIELDS];
       if (missing().length) throw new Error(`Meta accepted the request but still lists these fields as unsubscribed: ${missing().join(', ')}`);
       if (reason === 'connect') log('info', `Subscribed @${getSetting('ig_username')} to webhooks: ${WEBHOOK_FIELDS.join(', ')}`);
@@ -502,7 +364,7 @@ export function startWebhookWatch(): void {
 }
 
 export function disconnect(): void {
-  for (const k of ['ig_login', 'ig_token', 'ig_token_saved_at', 'ig_token_expires_at', 'ig_user_id', 'ig_accounts', 'client_business_id',
+  for (const k of ['ig_token', 'ig_token_saved_at', 'ig_token_expires_at', 'ig_user_id', 'ig_accounts', 'client_business_id',
     'ig_username', 'ig_name', 'ig_picture', 'ig_followers', 'webhooks_subscribed', 'webhooks_checked_at', 'webhooks_error',
     'app_webhook', 'connected_at']) {
     delSetting(k);
@@ -511,12 +373,11 @@ export function disconnect(): void {
 }
 
 /**
- * System user tokens usually never expire; Instagram Login tokens are refreshed automatically.
- * If a token is still close to expiry, warn ahead of time: reconnecting from the dashboard issues a fresh one.
+ * System user tokens usually never expire. If the login configuration gave this one an
+ * expiry, warn ahead of time: reconnecting from the dashboard issues a fresh token.
  */
 export function checkTokenExpiry(): void {
   if (!connected()) return;
-  if (loginKind() === 'instagram') void refreshIgToken();
   const expires = Number(getSetting('ig_token_expires_at', '0'));
   if (!expires) return;
   const days = Math.floor((expires - Date.now()) / 86400_000);

@@ -452,12 +452,9 @@
 
   function openConnect() {
     const box = openModal(`${modalHead('Connect your Instagram account')}
-      <p>Sign in with the Instagram account you want to automate and tap <b>Allow</b>. That's it: no Facebook Page needed.</p>
-      <p class="muted">Your account must be a <b>Business</b> or <b>Creator</b> account. Personal account? In the Instagram app open Settings → Account type and tools → Switch to professional account (free, takes a minute).</p>
-      <div class="row" style="margin:16px 0"><a class="btn primary" href="/auth/instagram">${IG('ig')}Continue with Instagram</a><a class="btn" href="/auth/instagram?via=facebook">Use Facebook instead</a></div>
-      <details><summary class="muted">Advanced: paste an access token</summary>
-      <p class="muted">A token generated under <i>API setup with Unified login → Generate access tokens</i> in the Meta App Dashboard.</p>
-      <form id="token-form" class="row"><input name="token" placeholder="Access token" style="flex:1;min-width:220px" autocomplete="off"><button class="btn">Save token</button></form></details>`);
+      <p>Sign in with Instagram or Facebook, choose your business portfolio and tick your Instagram account. Alternatively, paste a token generated under <i>API setup with Unified login → Generate access tokens</i> in the Meta App Dashboard.</p>
+      <div class="row" style="margin-bottom:16px"><a class="btn primary" href="/auth/instagram">Connect Instagram account</a></div>
+      <form id="token-form" class="row"><input name="token" placeholder="…or paste an access token" style="flex:1;min-width:220px" autocomplete="off"><button class="btn">Save token</button></form>`);
     $('#token-form', box).onsubmit = run(async (e) => {
       e.preventDefault();
       await api('/account/token', { method: 'POST', body: { token: e.target.token.value } });
@@ -587,8 +584,8 @@
     const rules = ov.rules;
     const a = s.account, c = s.config;
     const daysLeft = a && a.tokenExpiresAt ? Math.floor((a.tokenExpiresAt - Date.now()) / 86400000) : null;
-    const tokenNote = a?.login === 'instagram' ? 'Signed in with Instagram. The access token renews automatically.' : daysLeft === null ? 'The access token does not expire.' : daysLeft < 0 ? 'The access token has EXPIRED — reconnect.' : `The access token is valid for ${daysLeft} more days — reconnect before then.`;
-    const metaReady = (c.appId && c.appSecret && c.configId) || c.igLogin;
+    const tokenNote = daysLeft === null ? 'The access token does not expire.' : daysLeft < 0 ? 'The access token has EXPIRED — reconnect.' : `The access token is valid for ${daysLeft} more days — reconnect before then.`;
+    const metaReady = c.appId && c.appSecret && c.configId;
     const webhookSeen = s.health.lastWebhookAt > 0;
     const wh = a?.webhooks;
     const app = wh?.app;
@@ -611,12 +608,8 @@
       { t: 'Connect your Instagram account', ok: !!a, body: () => a
           ? `<p>Connected as <b>@${esc(a.username)}</b> · ${num(a.followers)} followers.</p><p class="muted">${tokenNote}</p>
              <div class="row"><button class="btn" id="d-resub" type="button">Check webhooks</button><a class="btn" href="/auth/instagram">Reconnect</a><button class="btn danger" id="d-disc" type="button">Disconnect</button></div>`
-          : `<p>No Instagram account is connected yet.</p><div class="row"><a class="btn primary" href="/auth/instagram">${c.igLogin ? 'Continue with Instagram' : 'Connect Instagram account'}</a>${c.igLogin ? '<a class="btn" href="/auth/instagram?via=facebook">Use Facebook instead</a>' : ''}</div>` },
-      { t: 'Configure Meta App & permissions', ok: !!metaReady, body: () => `<p><b>Instagram Login</b> (clients sign in with Instagram alone): ${c.igLogin ? 'on ✓' : 'off. Set <code>IG_APP_ID</code> and <code>IG_APP_SECRET</code> from <i>API setup with Instagram login</i> in <code>.env</code>, then restart.'}</p>
-          <p class="muted">Redirect URL to add under <i>Business login settings → OAuth redirect URIs</i>:</p><code>${esc(c.igRedirectUri)}</code>
-          <p class="muted" style="margin-top:6px">Scopes:</p><div class="row">${c.igScopes.map((p) => `<code>${esc(p)}</code>`).join(' ')}</div>
-          <hr style="margin:16px 0;opacity:.2">
-          <p><b>Facebook Login</b>: ${c.appId && c.appSecret && c.configId ? 'Meta app ID, app secret and login configuration ID are set.' : 'Set <code>META_APP_ID</code>, <code>META_APP_SECRET</code> and <code>META_CONFIG_ID</code> in <code>.env</code>, then restart.'}</p>
+          : '<p>No Instagram account is connected yet.</p><a class="btn primary" href="/auth/instagram">Connect Instagram account</a>' },
+      { t: 'Configure Meta App & permissions', ok: !!metaReady, body: () => `<p>${metaReady ? 'Meta app ID, app secret and login configuration ID are set.' : 'Set <code>META_APP_ID</code>, <code>META_APP_SECRET</code> and <code>META_CONFIG_ID</code> in <code>.env</code>, then restart.'}</p>
           <p class="muted">Login configuration permissions:</p><div class="row">${c.permissions.map((p) => `<code>${esc(p)}</code>`).join(' ')}</div>
           <p class="muted" style="margin-top:14px">Redirect URL for the login configuration:</p><code>${esc(c.redirectUri)}</code>` },
       { t: 'Set webhook callback URL', ok: !!(c.verifyToken && c.https), body: () => `<p>Callback URL: <code>${esc(c.webhookUrl)}</code></p>
