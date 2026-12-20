@@ -1202,7 +1202,7 @@
         + (type === 'REELS' ? `<span class="sp-type">${ic('reel')}</span>` : '') + (type === 'STORIES' ? '<span class="sp-bar"><i></i></span>' : '');
       const cap = f.caption.value.trim();
       $('#pv-cap', box).hidden = type === 'STORIES';
-      $('#pv-cap', box).innerHTML = `<b>${esc(user)}</b> ${cap ? esc(cap).replace(/(#[\p{L}\p{N}_]+)/gu, '<em>$1</em>') : '<span>Your caption will appear here...</span>'}`;
+      $('#pv-cap', box).innerHTML = `<b>${esc(user)}</b> ${cap ? esc(cap).replace(/(?<![&\p{L}\p{N}_])(#[\p{L}\p{N}_]+)/gu, '<em>$1</em>') : '<span>Your caption will appear here...</span>'}`;
       $('#cc', box).textContent = `${[...f.caption.value].length.toLocaleString()} / 2,200`;
     };
     const drawThumbs = () => {

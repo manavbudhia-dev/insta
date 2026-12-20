@@ -3,26 +3,74 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Privacy Policy</title>
+  <title>Privacy Policy · Zealcoder Autopilot</title>
   <style>
-    body { font: 16px/1.6 system-ui, sans-serif; max-width: 720px; margin: 40px auto; padding: 0 20px; color: #1a1d23; }
-    h1 { font-size: 26px; } h2 { font-size: 18px; margin-top: 28px; }
+    body { font: 16px/1.65 system-ui, sans-serif; max-width: 760px; margin: 40px auto; padding: 0 20px; color: #1a1d23; }
+    h1 { font-size: 28px; margin-bottom: 4px; } h2 { font-size: 19px; margin-top: 30px; }
+    .meta { color: #667; font-size: 14px; } li { margin: 4px 0; } a { color: #5b3fd6; }
+    nav { margin-top: 40px; padding-top: 16px; border-top: 1px solid #e3e5ea; font-size: 14px; } nav a { margin-right: 16px; }
   </style>
 </head>
 <body>
   <h1>Privacy Policy</h1>
-  <p>This is a private, self-hosted tool used by its owner to manage messages, comments and posts for the owner's own Instagram professional account. It is not offered to the public.</p>
+  <p class="meta">Zealcoder Autopilot · Effective 20 December 2026</p>
+  <p>Zealcoder Autopilot ("Autopilot", "we") is a service run by Zealcoder, a sole proprietorship of Ruchi Budhia (Udyam: UDYAM-PB-10-0154130), Jalandhar, Punjab, India, that helps businesses automate Instagram direct messages and comment replies, and schedule Instagram posts, using Meta's official Instagram API. This policy explains what data Autopilot handles and how.</p>
 
-  <h2>What data is processed</h2>
-  <p>When you message or comment on the connected Instagram account, this tool receives, through the official Instagram API, your Instagram-scoped user ID, your username and display name where available, and the content of your message or comment.</p>
+  <h2>Who this covers</h2>
+  <ul>
+    <li><b>Customers</b>: businesses that connect their Instagram professional account to Autopilot.</li>
+    <li><b>Their audience</b>: people who send a direct message to, or comment on, a customer's connected Instagram account.</li>
+  </ul>
 
-  <h2>How it is used</h2>
-  <p>The data is used only to reply to you and to keep a conversation history for the account owner. It is never sold, shared with third parties, or used for advertising.</p>
+  <h2>Data we receive</h2>
+  <p>When a customer connects an Instagram professional account and grants permission, Autopilot receives through Meta's API:</p>
+  <ul>
+    <li>The account's ID, username, name, profile picture and follower count.</li>
+    <li>An access token that lets Autopilot act for the account within the permissions granted.</li>
+    <li>Direct messages, story replies and comments the account receives, with the sender's Instagram-scoped ID, username and name where available.</li>
+    <li>The account's posts and their basic metrics (likes, comments) so customers can choose posts for comment automations and see results.</li>
+  </ul>
+  <p>From customers directly: the email address used to sign in to their workspace, and the content they create in Autopilot (automation rules, reply texts, scheduled posts and media).</p>
 
-  <h2>Storage and retention</h2>
-  <p>Data is stored on a server controlled by the account owner. Delivery records and logs are deleted automatically after 60 days; conversation history is kept until the owner removes it.</p>
+  <h2>How we use it</h2>
+  <ul>
+    <li>To send the automated replies and private replies the customer has set up, and to show conversations in the customer's inbox.</li>
+    <li>To publish posts the customer has scheduled, at the time they chose.</li>
+    <li>To show the customer statistics about their automations and posts.</li>
+    <li>Where the customer turns it on, to pass new messages to the customer's own tools (for example their n8n workflow, Google Sheet or lead list).</li>
+  </ul>
+  <p>We do not sell personal data, use it for advertising, or use it to build profiles of people across accounts. Data from one customer's account is never shown to another customer.</p>
 
-  <h2>Deleting your data</h2>
-  <p>To have your data removed, send a direct message to the connected Instagram account asking for deletion. Your records will be erased on request.</p>
+  <h2>Permissions we request from Meta</h2>
+  <ul>
+    <li><b>instagram_basic</b>: read the connected account's profile and posts.</li>
+    <li><b>instagram_manage_messages</b>: read and reply to direct messages the account receives.</li>
+    <li><b>instagram_manage_comments</b>: read comments on the account's posts and reply to them.</li>
+    <li><b>instagram_content_publish</b>: publish the posts the customer schedules.</li>
+  </ul>
+
+  <h2>Storage, security and retention</h2>
+  <p>Each customer's data is kept in a separate workspace on servers we control. Access tokens are stored encrypted. Delivery records and logs are deleted automatically after 60 days. Conversation history and content are kept while the customer uses Autopilot and deleted within 30 days after they disconnect their account or close their workspace.</p>
+
+  <h2>Sharing</h2>
+  <p>We share data only with Meta (to send replies and publish posts through its API), with tools the customer explicitly connects, and where required by law.</p>
+
+  <h2>Your choices and deletion</h2>
+  <ul>
+    <li>Customers can disconnect their Instagram account at any time from Autopilot, or remove Autopilot in Instagram under Settings → Website permissions → Apps and websites.</li>
+    <li>Anyone can ask us to delete their data. See <a href="/data-deletion">Data deletion</a>.</li>
+  </ul>
+
+  <h2>Children</h2>
+  <p>Autopilot is a business tool and is not directed at children under 13.</p>
+
+  <h2>Changes</h2>
+  <p>If we change this policy we will update the date above and, for significant changes, tell customers by email.</p>
+
+  <h2>Contact</h2>
+  <p>Zealcoder is a sole proprietorship of Ruchi Budhia (Udyam: UDYAM-PB-10-0154130), Jalandhar, Punjab, India.</p>
+  <p><a href="mailto:hello@zealcoder.in">hello@zealcoder.in</a> · <a href="https://zealcoder.in">zealcoder.in</a></p>
+
+  <nav><a href="/privacy">Privacy Policy</a><a href="/terms">Terms of Service</a><a href="/data-deletion">Data deletion</a><a href="https://zealcoder.in">zealcoder.in</a></nav>
 </body>
 </html>
