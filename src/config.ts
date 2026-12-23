@@ -18,6 +18,11 @@ export const config = {
   metaConfigId: env('META_CONFIG_ID'),
   webhookVerifyToken: env('WEBHOOK_VERIFY_TOKEN'),
   graphVersion: env('GRAPH_VERSION', 'v27.0'),
+  /** Facebook Pages: ID of a login configuration that includes the pages_* permissions (can also be set in the dashboard). */
+  fbConfigId: env('FB_CONFIG_ID'),
+  /** Overridable for tests only. */
+  redditAuthBase: env('REDDIT_AUTH_BASE', 'https://www.reddit.com').replace(/\/+$/, ''),
+  redditApiBase: env('REDDIT_API_BASE', 'https://oauth.reddit.com').replace(/\/+$/, ''),
   /** Overridable for tests only. */
   graphBase: env('GRAPH_BASE', 'https://graph.facebook.com').replace(/\/+$/, ''),
   /** Worker tick intervals (ms); lowered in tests. */

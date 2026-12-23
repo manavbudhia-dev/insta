@@ -88,6 +88,8 @@ svg.i { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-widt
 .app-ico.dm { background: linear-gradient(135deg, #fa7e1e, #d62976 55%, #4f5bd5); }
 .app-ico.sched { background: linear-gradient(135deg, #8b5cf6, #ec4899); }
 .app-ico.li { background: linear-gradient(135deg, #0a66c2, #3b82f6); }
+.app-ico.fb { background: linear-gradient(135deg, #1877f2, #0b5fcc); }
+.app-ico.rd { background: linear-gradient(135deg, #ff5a1f, #d93a00); }
 .app-ico.wa { background: linear-gradient(135deg, #25d366, #128c7e); }
 .app h3 { font-size: 18px; }
 .app p { margin: 4px 0 0; color: var(--muted); font-size: 13.5px; }
@@ -113,6 +115,8 @@ a.row:hover { border-color: var(--line-2); }
 .row .dot.warn { background: var(--warn-bg); color: var(--warn); }
 .row .dot.dm, .row .dot.sched { background: rgba(214, 41, 118, .18); color: #f472b6; }
 .row .dot.li { background: rgba(10, 102, 194, .22); color: #60a5fa; }
+.row .dot.fb { background: rgba(24, 119, 242, .2); color: #6aa8ff; }
+.row .dot.rd { background: rgba(255, 69, 0, .18); color: #ff8a5c; }
 .row .dot.wa { background: rgba(37, 211, 102, .15); color: #25d366; }
 .row .txt { min-width: 0; flex: 1; }
 .row .txt b { display: block; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }

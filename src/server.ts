@@ -19,6 +19,9 @@ import { startSnapshots } from './insights.js';
 import { startPoller } from './poller.js';
 import { startQueue, stopQueue } from './queue.js';
 import { startScheduler } from './scheduler.js';
+import { createSocialApp } from './social/routes.js';
+import { startSocial, stopSocial } from './social/scheduler.js';
+import { PLATFORMS } from './social/store.js';
 import { receiveWebhook, verifyWebhook } from './webhook.js';
 
 assertConfig();
@@ -37,7 +40,7 @@ const CSP = [
 // The LinkedIn pages keep their scripts inline, so that section gets the same policy with inline scripts allowed.
 const CSP_LINKEDIN = CSP.replace("script-src 'self'", "script-src 'self' 'unsafe-inline'");
 const httpsSite = config.baseUrl.startsWith('https://');
-const isApiPath = (p: string) => /^\/(linkedin\/|whatsapp\/)?(api|auth)(\/|$)/.test(p);
+const isApiPath = (p: string) => /^\/(linkedin\/|whatsapp\/|facebook\/|reddit\/)?(api|auth)(\/|$)/.test(p);
 
 app.use((req, res, next) => {
   res.setHeader('X-Content-Type-Options', 'nosniff');
@@ -130,6 +133,12 @@ app.use('/whatsapp/api', sameOrigin);
 app.use('/whatsapp', (req, res, next) => (req.path.startsWith('/webhook') ? next() : locked('whatsapp', (r) => r.path.startsWith('/api'))(req, res, next)));
 app.use('/whatsapp', whatsapp.app);
 
+// Facebook Page and Reddit schedulers: same page and API, one instance per platform.
+for (const p of PLATFORMS) {
+  app.use(`/${p}/api`, sameOrigin);
+  app.use(`/${p}`, locked(p, (r) => r.path.startsWith('/api')), createSocialApp(p));
+}
+
 app.use(express.json({ limit: '1mb' }));
 
 app.post('/api/login', login);
@@ -184,9 +193,11 @@ app.get('/auth/instagram/callback', async (req, res) => {
 
 // Instagram API routes belong to the DM app or the Scheduler; account, status and logs are shared by both.
 const DM_API = /^\/(overview|rules|flows|media|contacts|outbox|insights$|settings|integrations)(\/|$)/;
-const SCHED_API = /^\/(upload|posts|calendar)(\/|$)/;
+const SCHED_API = /^\/(posts|calendar)(\/|$)/;
 app.use('/api', requireLogin, (req, res, next) => {
   if (DM_API.test(req.path)) return locked('dm', () => true)(req, res, next);
+  // Uploads are shared by every scheduler that takes its media from here.
+  if (req.path === '/upload' && !PLATFORMS.some((p) => appEnabled(p))) return locked('scheduler', () => true)(req, res, next);
   if (SCHED_API.test(req.path)) return locked('scheduler', () => true)(req, res, next);
   next();
 });
@@ -218,6 +229,7 @@ const server = app.listen(config.port, () => {
   startQueue();
   startPoller();
   startScheduler();
+  startSocial();
   startFlowTimer();
   startWebhookWatch();
   startSnapshots();
@@ -235,7 +247,7 @@ async function shutdown(signal: string): Promise<void> {
   shuttingDown = true;
   console.log(`${signal} received, shutting down`);
   server.close();
-  await Promise.all([stopQueue(), linkedin.stop(), whatsapp.stop()]);
+  await Promise.all([stopQueue(), stopSocial(), linkedin.stop(), whatsapp.stop()]);
   try {
     db.close();
   } catch {

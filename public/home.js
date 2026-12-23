@@ -13,6 +13,8 @@
     calendar: '<rect x="3" y="4" width="18" height="18" rx="2"/><path d="M16 2v4M8 2v4M3 10h18"/>',
     whatsapp: '<path d="M3 21l1.7-4.6A8.5 8.5 0 1 1 8 19.6z"/><path d="M9 9.5c0 3 2.5 5.5 5.5 5.5l1.2-1.4-2-1-1 .8a4 4 0 0 1-2.1-2.1l.8-1-1-2z"/>',
     linkedin: '<rect x="3" y="3" width="18" height="18" rx="3"/><path d="M8 10v7M8 7v.01M12 17v-4a2 2 0 0 1 4 0v4M12 10v7"/>',
+    facebook: '<path d="M14 21v-7h3l.5-4H14V8a1.5 1.5 0 0 1 1.5-1.5H18V3h-3a5 5 0 0 0-5 5v2H7v4h3v7z"/>',
+    reddit: '<path d="M21 11.5a8.5 8.5 0 0 1-12.6 7.4L3 21l2.1-5.4A8.5 8.5 0 1 1 21 11.5z"/><path d="M12.5 15.5v-7m-3 3 3-3 3 3"/>',
     arrow: '<path d="M5 12h14m-7-7 7 7-7 7"/>',
     refresh: '<path d="M21 12a9 9 0 0 1-15.5 6.2L3 16m0 5v-5h5M3 12a9 9 0 0 1 15.5-6.2L21 8m0-5v5h-5"/>',
     check: '<path d="M20 6 9 17l-5-5"/>', x: '<path d="M18 6 6 18M6 6l12 12"/>', right: '<path d="m9 18 6-6-6-6"/>', plus: '<path d="M5 12h14M12 5v14"/>',
@@ -370,13 +372,15 @@
 
   // ---------- hub ----------
   // Which apps this workspace has. A client's owner switches them on the main dashboard; locked ones are shown as upgrades.
-  let appsInfo = { apps: { dm: true, scheduler: true, linkedin: true, whatsapp: true }, upsell: {}, clients: false };
+  let appsInfo = { apps: { dm: true, scheduler: true, linkedin: true, whatsapp: true, facebook: true, reddit: true }, upsell: {}, clients: false };
   const on = (id) => appsInfo.apps[id] !== false;
   const PERKS = {
     dm: ['Instant replies to DMs and comments', 'Comment-to-DM with links', 'Visual flows and inbox'],
     scheduler: ['Plan posts, reels and stories', 'Calendar that publishes on time', 'Post insights'],
     linkedin: ['Schedule posts for profiles and pages', 'AI-written drafts', 'Analytics'],
     whatsapp: ['Auto-replies with buttons', 'Template broadcasts', 'Shared WhatsApp inbox'],
+    facebook: ['Schedule posts to your Pages', 'Photos, videos and links', 'Publishes on time by itself'],
+    reddit: ['Plan posts per community', 'Opens in Reddit filled in, on time', 'One calendar with everything else'],
   };
   const lockedCard = (a) => `
     <a class="app locked" href="/locked?app=${a.id}">
@@ -426,11 +430,12 @@
     $('#hello').textContent = `${hr < 12 ? 'Good morning' : hr < 18 ? 'Good afternoon' : 'Good evening'}${first ? `, ${first}` : ''} 👋`;
     const tz = -new Date().getTimezoneOffset();
     const when = (id, p) => (on(id) ? safe(get(p)) : Promise.resolve(null));
-    const [shell, ov, igPosts, liPosts, liAcc, liStatus, wa] = await Promise.all([
+    const [shell, ov, igPosts, liPosts, liAcc, liStatus, wa, fbState, fbPosts, rdState, rdPosts] = await Promise.all([
       on('dm') || on('scheduler') ? safe(get('/api/shell')) : safe(get('/api/session')).then((s) => (s?.loggedIn ? {} : null)),
       when('dm', `/api/overview?days=7&tz=${tz}`), when('scheduler', '/api/posts'),
       when('linkedin', '/linkedin/api/posts'), when('linkedin', '/linkedin/api/accounts'), when('linkedin', '/linkedin/api/status'),
       when('whatsapp', '/whatsapp/api/status'),
+      when('facebook', '/facebook/api/state'), when('facebook', '/facebook/api/posts'), when('reddit', '/reddit/api/state'), when('reddit', '/reddit/api/posts'),
     ]);
     if (shell === null && ov === null && igPosts === null) {
       // The session ended (or the server is down): check before showing an empty page.
@@ -451,6 +456,10 @@
     const rulesOn = (ov?.rules || []).filter((r) => r.enabled).length;
     const nextIg = [...igSched].sort((a, b) => a.scheduled_at - b.scheduled_at)[0];
     const nextLi = [...liSched].sort((a, b) => a.when_at - b.when_at)[0];
+    const pick = (list, ...s) => (list || []).filter((p) => s.includes(p.status));
+    const fbSched = pick(fbPosts, 'scheduled', 'publishing'), fbFailed = pick(fbPosts, 'failed');
+    const rdSched = pick(rdPosts, 'scheduled', 'publishing'), rdFailed = pick(rdPosts, 'failed'), rdWaiting = pick(rdPosts, 'ready');
+    const count = (list, part) => (list ? part.length : null);
     const acct = igConnected ? `@${shell.account.username}` : '';
 
     const apps = [
@@ -483,6 +492,20 @@
         stats: [[wa?.received7d, 'Messages (7 days)'], [wa?.awaiting, 'Awaiting reply'], [wa?.rulesOn, 'Rules on']],
         note: wa?.display?.phone || (wa?.nextBroadcast ? `Broadcast: ${relDay(wa.nextBroadcast.scheduled_at)}` : 'Connect your WhatsApp number to start'),
       },
+      {
+        id: 'facebook', name: 'Facebook Scheduler', cls: 'fb', icon: 'facebook', href: '/facebook/',
+        desc: 'Text, photos, videos and links for your Facebook Pages.',
+        state: !fbState ? ['', 'Unavailable'] : !fbState.accounts.length ? ['warn', 'Not connected'] : fbFailed.length ? ['bad', `${fbFailed.length} failed`] : ['ok', 'Ready'],
+        stats: [[count(fbPosts, fbSched), 'Scheduled'], [count(fbPosts, pick(fbPosts, 'published')), 'Published'], [fbState?.accounts.length, 'Pages']],
+        note: fbSched[0] ? `Next: ${relDay(fbSched[0].scheduled_at)}` : fbState && !fbState.accounts.length ? 'Connect a Facebook Page to start' : 'Nothing scheduled yet',
+      },
+      {
+        id: 'reddit', name: 'Reddit Scheduler', cls: 'rd', icon: 'reddit', href: '/reddit/',
+        desc: 'Plan posts for communities and send them on time.',
+        state: !rdState ? ['', 'Unavailable'] : rdFailed.length ? ['bad', `${rdFailed.length} failed`] : rdWaiting.length ? ['warn', `${rdWaiting.length} ready to post`] : ['ok', rdState.automatic ? 'Automatic' : 'Reminders'],
+        stats: [[count(rdPosts, rdSched), 'Scheduled'], [count(rdPosts, rdWaiting), 'Ready to post'], [count(rdPosts, pick(rdPosts, 'published')), 'Published']],
+        note: rdSched[0] ? `Next: ${relDay(rdSched[0].scheduled_at)}` : 'Nothing scheduled yet',
+      },
     ];
     // Apps in the plan first, locked upgrades after them.
     $('#apps').innerHTML = [...apps.filter((a) => on(a.id)).map(card), ...apps.filter((a) => !on(a.id)).map(lockedCard)].join('');
@@ -497,6 +520,9 @@
     else if (liAcc && !liAcc.length) att.push(['warn', 'No LinkedIn account connected', 'Connect a profile to start publishing.', '/linkedin/accounts.html']);
     for (const t of liStatus?.tokens || []) att.push([t.expired ? 'bad' : 'warn', t.expired ? `LinkedIn connection for ${t.name} expired` : `LinkedIn connection for ${t.name} expires in ${t.days_left} day${t.days_left === 1 ? '' : 's'}`, 'Reconnect it so scheduled posts keep publishing.', '/linkedin/accounts.html']);
     if (liFailed.length) att.push(['bad', `${liFailed.length} LinkedIn post${liFailed.length === 1 ? '' : 's'} failed`, clip(liFailed[0].error, 80), '/linkedin/queue.html']);
+    if (rdWaiting.length) att.push(['warn', `${rdWaiting.length} Reddit post${rdWaiting.length === 1 ? ' is' : 's are'} ready to post`, clip(rdWaiting[0].title, 80), '/reddit/#ready']);
+    for (const [n, list, href] of [['Facebook', fbFailed, '/facebook/#queue'], ['Reddit', rdFailed, '/reddit/#queue']]) if (list.length) att.push(['bad', `${list.length} ${n} post${list.length === 1 ? '' : 's'} failed`, clip(list[0].error, 80), href]);
+    for (const a of [...(fbState?.accounts || []), ...(rdState?.accounts || [])].filter((x) => x.error)) att.push(['bad', `Connection for ${a.name} stopped working`, clip(a.error, 80), fbState?.accounts.includes(a) ? '/facebook/#settings' : '/reddit/#settings']);
     if (wa && !wa.configured) att.push(['warn', 'WhatsApp not connected', 'Add your Cloud API number and token in WhatsApp settings.', '/whatsapp/#settings']);
     if (wa?.failed24h) att.push(['bad', `${wa.failed24h} WhatsApp message${wa.failed24h === 1 ? '' : 's'} failed in the last 24 hours`, 'See what went wrong in Activity.', '/whatsapp/#activity']);
     if (wa?.awaiting) att.push(['warn', `${wa.awaiting} WhatsApp chat${wa.awaiting === 1 ? '' : 's'} awaiting a reply`, 'Reply within 24 hours, after that only templates are allowed.', '/whatsapp/#inbox']);
@@ -509,6 +535,7 @@
     const up = [
       ...igSched.map((p) => ({ at: p.scheduled_at, cls: 'sched', icon: 'calendar', title: clip(p.caption, 70) || 'No caption', sub: `Instagram · ${String(p.type || '').toLowerCase()}`, href: '/scheduler/#posts' })),
       ...liSched.map((p) => ({ at: p.when_at, cls: 'li', icon: 'linkedin', title: clip(p.text, 70), sub: `LinkedIn · ${p.account_name || 'account'}`, href: '/linkedin/queue.html' })),
+      ...[...fbSched, ...rdSched].map((p) => ({ at: p.scheduled_at, cls: p.platform === 'facebook' ? 'fb' : 'rd', icon: p.platform, title: clip(p.title || p.text || p.link, 70) || 'No text', sub: `${p.platform === 'facebook' ? 'Facebook' : 'Reddit'} · ${p.target}`, href: `/${p.platform}/#queue` })),
     ].sort((a, b) => a.at - b.at).slice(0, 6);
     $('#upcoming').innerHTML = up.length
       ? up.map((u) => `<a class="row" href="${u.href}"><span class="dot ${u.cls}">${ic(u.icon)}</span><span class="txt"><b>${esc(u.title)}</b><span>${esc(u.sub)}</span></span><span class="when">${esc(relDay(u.at))}</span></a>`).join('')
@@ -613,16 +640,16 @@
     if (!s?.loggedIn) return showLogin(s);
     // Sent here to sign in from another page (e.g. the LinkedIn login): go back once signed in. Same-site paths only.
     const next = new URLSearchParams(location.search).get('next');
-    if (next && /^\/(dm|scheduler|linkedin|whatsapp|locked|clients)[\w./?=&#-]*$/.test(next)) return location.replace(next);
+    if (next && /^\/(dm|scheduler|linkedin|whatsapp|facebook|reddit|locked|clients)[\w./?=&#-]*$/.test(next)) return location.replace(next);
     appsInfo = (await safe(get('/api/apps'))) || appsInfo;
     $('#clients-link').hidden = !appsInfo.clients;
-    if (next && /^\/(dm|scheduler|linkedin|whatsapp)\/[\w./?=&#-]*$/.test(next)) return location.replace(next);
+    if (next && /^\/(dm|scheduler|linkedin|whatsapp|facebook|reddit)\/[\w./?=&#-]*$/.test(next)) return location.replace(next);
     $('#login').hidden = true;
     $('#hub').hidden = false;
     // The calendar shows only the schedulers this workspace has; it is loaded once that is known.
-    const plats = [on('scheduler') && 'instagram', on('linkedin') && 'linkedin'].filter(Boolean);
+    const plats = [on('scheduler') && 'instagram', on('linkedin') && 'linkedin', on('facebook') && 'facebook', on('reddit') && 'reddit'].filter(Boolean);
     $('#cal-home').hidden = !plats.length;
-    if (plats.length === 1) $('#cal-sub').textContent = plats[0] === 'instagram' ? 'Your Instagram posts' : 'Your LinkedIn posts';
+    if (plats.length === 1) $('#cal-sub').textContent = `Your ${{ instagram: 'Instagram', linkedin: 'LinkedIn', facebook: 'Facebook', reddit: 'Reddit' }[plats[0]]} posts`;
     $('#studio').hidden = !on('linkedin');
     if (plats.length && !calViews.posts) {
       window.CALHOST.calendar.platforms = plats;

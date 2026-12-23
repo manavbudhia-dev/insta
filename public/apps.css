@@ -22,7 +22,7 @@
 .cl-name b { font-size: 16px; }
 .cl-name a { color: var(--accent-2); text-decoration: none; font-size: 13px; }
 .cl-name .meta { color: var(--muted); font-size: 12.5px; margin-top: 4px; display: grid; gap: 2px; }
-.cl-toggles { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; }
+.cl-toggles { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
 .tg { display: flex; align-items: center; gap: 10px; padding: 10px 12px; border-radius: 12px; border: 1px solid var(--line); background: rgba(9, 10, 31, .35); cursor: pointer; font-size: 13px; font-weight: 600; min-width: 0; }
 .tg span.t { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .tg.on { border-color: var(--line-2); }

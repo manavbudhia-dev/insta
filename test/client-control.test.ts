@@ -9,6 +9,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { after, before, test } from 'node:test';
+import Database from 'better-sqlite3';
 
 const MAIN_PORT = 34831;
 const CLIENT_PORT = 34832;
@@ -83,7 +84,7 @@ test('control API: only with the secret, never through a proxy, never on the mai
   const ok = await call(CLIENT, '', 'GET', '/internal/status', undefined, { 'X-Control-Secret': SECRET });
   assert.equal(ok.status, 200);
   assert.equal(ok.json.managed, true);
-  assert.deepEqual(ok.json.apps, { dm: true, scheduler: true, linkedin: true, whatsapp: true });
+  assert.deepEqual(ok.json.apps, { dm: true, scheduler: true, linkedin: true, whatsapp: true, facebook: true, reddit: true });
   assert.equal((await call(MAIN, '', 'GET', '/internal/status', undefined, { 'X-Control-Secret': SECRET })).status, 404);
   // The Clients page is the owner's, not the client's.
   assert.equal((await C('GET', '/api/clients/')).status, 404);
@@ -108,7 +109,7 @@ test('main lists clients with their tools; an unreachable client shows as offlin
 test('switching LinkedIn and WhatsApp off locks them; the rest keeps working', async () => {
   const r = await M('PUT', '/api/clients/bakery', { apps: { linkedin: false, whatsapp: false } });
   assert.equal(r.status, 200);
-  assert.deepEqual(r.json.apps, { dm: true, scheduler: true, linkedin: false, whatsapp: false });
+  assert.deepEqual(r.json.apps, { dm: true, scheduler: true, linkedin: false, whatsapp: false, facebook: true, reddit: true });
 
   const apps = (await C('GET', '/api/apps')).json;
   assert.equal(apps.apps.linkedin, false);
@@ -131,6 +132,23 @@ test('switching LinkedIn and WhatsApp off locks them; the rest keeps working', a
   assert.equal((await fetch(CLIENT + '/locked?app=linkedin')).status, 200);
 });
 
+test('a tool added by an update stays locked for a client whose switches were already saved', async () => {
+  const dir = fs.mkdtempSync(path.join(tmp, 'old-'));
+  const d = new Database(path.join(dir, 'app.db'));
+  d.exec("CREATE TABLE settings (key TEXT PRIMARY KEY, value TEXT NOT NULL)");
+  d.prepare("INSERT INTO settings VALUES ('apps_enabled', ?)").run(JSON.stringify({ dm: true, scheduler: false, linkedin: true, whatsapp: false }));
+  d.close();
+  const base = 'http://127.0.0.1:34833';
+  boot(34833, { CONTROL_SECRET: SECRET, DATA_DIR: dir });
+  await up(base);
+  const r = await call(base, '', 'GET', '/internal/status', undefined, { 'X-Control-Secret': SECRET });
+  assert.deepEqual(r.json.apps, { dm: true, scheduler: false, linkedin: true, whatsapp: false, facebook: false, reddit: false });
+  const c = await login(base);
+  assert.equal((await call(base, c, 'GET', '/facebook/')).res.headers.get('location'), '/locked?app=facebook');
+  assert.equal((await call(base, c, 'GET', '/facebook/api/posts')).status, 403);
+  assert.equal((await call(base, c, 'POST', '/api/upload', {})).status, 403);
+});
+
 test('DM off: its API and page are locked, the Scheduler and shared account routes are not', async () => {
   await M('PUT', '/api/clients/bakery', { apps: { dm: false } });
   const rules = await C('GET', '/api/rules');
@@ -145,7 +163,7 @@ test('DM off: its API and page are locked, the Scheduler and shared account rout
 
   // Back on: everything is reachable again, and the setting survives in the client's own database.
   const back = await M('PUT', '/api/clients/bakery', { apps: { dm: true, whatsapp: true } });
-  assert.deepEqual(back.json.apps, { dm: true, scheduler: true, linkedin: false, whatsapp: true });
+  assert.deepEqual(back.json.apps, { dm: true, scheduler: true, linkedin: false, whatsapp: true, facebook: true, reddit: true });
   assert.equal((await C('GET', '/api/rules')).status, 200);
 });
 

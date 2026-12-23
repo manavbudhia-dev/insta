@@ -6,6 +6,8 @@
     scheduler: { name: 'Instagram Scheduler', cls: 'sched', points: ['Plan photos, carousels, reels and stories', 'A content calendar that publishes on time', 'Post insights in one place'] },
     linkedin: { name: 'LinkedIn Scheduler', cls: 'li', points: ['Schedule text, image, video and poll posts', 'Profiles and company pages', 'AI-written drafts and analytics'] },
     whatsapp: { name: 'WhatsApp Automation', cls: 'wa', points: ['Auto-replies with quick-reply buttons', 'Template broadcasts with delivery stats', 'A shared WhatsApp inbox'] },
+    facebook: { name: 'Facebook Scheduler', cls: 'fb', points: ['Schedule posts to your Facebook Pages', 'Text, links, photo albums and videos', 'Publishes on time by itself'] },
+    reddit: { name: 'Reddit Scheduler', cls: 'rd', points: ['Plan posts for each community', 'Opens in Reddit filled in at the right time', 'One calendar with your other posts'] },
   };
   /** A contact can be a phone number (opens WhatsApp), an email, or a link. */
   function contactLink(c, appName) {
@@ -27,7 +29,7 @@
       if (r.status === 401) return location.replace('/?next=' + encodeURIComponent('/locked?app=' + (id || '')));
       view = await r.json();
     } catch { /* show the generic text */ }
-    if (view && id && view.apps?.[id]) return location.replace({ dm: '/dm/', scheduler: '/scheduler/', linkedin: '/linkedin/', whatsapp: '/whatsapp/' }[id]);
+    if (view && id && view.apps?.[id]) return location.replace({ dm: '/dm/', scheduler: '/scheduler/', linkedin: '/linkedin/', whatsapp: '/whatsapp/', facebook: '/facebook/', reddit: '/reddit/' }[id]);
     const msg = view?.upsell?.message || "This tool isn't part of your plan yet. Get in touch to unlock it.";
     const link = contactLink(view?.upsell?.contact, info.name);
     const contactText = view?.upsell?.contact && !link ? `<p class="muted">Contact: <b>${esc(view.upsell.contact)}</b></p>` : '';
