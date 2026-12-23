@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex">
+  <meta name="theme-color" content="#090a1f">
+  <title>Scheduler · Autopilot</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/home.css">
+  <link rel="stylesheet" href="/social/social.css">
+</head>
+<body>
+  <div class="hub so">
+    <header class="top">
+      <h1 class="so-brand" id="brand"></h1>
+      <div class="top-acts"><a class="btn ghost" href="/">All apps</a></div>
+    </header>
+    <nav class="so-tabs" aria-label="Sections">
+      <a href="#new" data-tab="new">New post</a>
+      <a href="#queue" data-tab="queue">Posts <span class="so-count" id="count" hidden></span></a>
+      <a href="#settings" data-tab="settings">Settings</a>
+    </nav>
+    <main id="main"><div class="skeleton" style="height:240px"></div></main>
+  </div>
+  <div id="toast" class="toast" role="status" hidden></div>
+  <script src="/social/app.js"></script>
+</body>
+</html>

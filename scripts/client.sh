@@ -164,7 +164,7 @@ EOF
     # Google OAuth client and Resend: shared too. Google sign-in stays off for the client until you add
     # GOOGLE_ALLOWED_EMAILS (and ALERT_EMAIL for their alerts) to clients/<name>/.env and register
     # https://<name>.<domain>/auth/google/callback as a redirect URI on the Google OAuth client.
-    for k in LINKEDIN_CLIENT_ID LINKEDIN_CLIENT_SECRET LINKEDIN_VERSION ANTHROPIC_API_KEY GOOGLE_CLIENT_ID GOOGLE_CLIENT_SECRET RESEND_API_KEY MAIL_FROM MAIL_REPLY_TO; do
+    for k in FB_CONFIG_ID LINKEDIN_CLIENT_ID LINKEDIN_CLIENT_SECRET LINKEDIN_VERSION ANTHROPIC_API_KEY GOOGLE_CLIENT_ID GOOGLE_CLIENT_SECRET RESEND_API_KEY MAIL_FROM MAIL_REPLY_TO; do
       v="$(envget .env "$k")"; if [ -n "$v" ]; then printf '%s=%s\n' "$k" "$v" >>"$CLIENTS_DIR/$name/.env"; fi
     done
     )
@@ -190,6 +190,7 @@ Next:
   3. If you use "Connect with Instagram", add https://$name.$ROOT_DOMAIN/auth/instagram/callback to the
      Meta app's Valid OAuth Redirect URIs once.
   4. LinkedIn: add https://$name.$ROOT_DOMAIN/linkedin/auth/linkedin/callback to your LinkedIn app's redirect URLs.
+     Facebook Pages: add https://$name.$ROOT_DOMAIN/facebook/auth/callback to the Meta app's Valid OAuth Redirect URIs.
      WhatsApp: the client's number must be in your Meta app; its webhooks are passed on like Instagram's.
 EOF
     ;;

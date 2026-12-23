@@ -10,9 +10,11 @@ One self-hosted platform, one login, one deploy:
 - **WhatsApp** (`/whatsapp/`): auto-replies with quick-reply buttons, a shared inbox, template broadcasts with delivery
   stats, STOP/START opt-out, and n8n in both directions, through Meta's official WhatsApp Cloud API.
   See [WhatsApp automation](#whatsapp-automation).
+- **Facebook Pages** (`/facebook/`) and **Reddit** (`/reddit/`): schedule posts next to everything else.
+  See [Facebook and Reddit schedulers](#facebook-and-reddit-schedulers).
 
 Sign in once with `ADMIN_PASSWORD` on the **home page** (`/`). It shows one card per mini app with live numbers, the
-content calendar for Instagram and LinkedIn, a "Needs attention" list and the next scheduled posts on all platforms:
+content calendar for every scheduler, a "Needs attention" list and the next scheduled posts on all platforms:
 
 | Mini app | Address | What's in it |
 |---|---|---|
@@ -20,6 +22,8 @@ content calendar for Instagram and LinkedIn, a "Needs attention" list and the ne
 | Instagram Scheduler | `/scheduler/` | Instagram content calendar and insights |
 | LinkedIn Scheduler | `/linkedin/` | Schedule, queue, analytics, accounts, auto content, settings |
 | WhatsApp Automation | `/whatsapp/` | Overview, inbox, auto-replies, broadcasts, templates, activity, settings |
+| Facebook Scheduler | `/facebook/` | New post, posts, settings |
+| Reddit Scheduler | `/reddit/` | New post, posts, settings |
 
 Every mini app has **All apps** to go back home. Old links such as `/#inbox` still work and open the right mini app.
 
@@ -199,7 +203,8 @@ How it fits together:
 ### Choosing tools per client (Clients page)
 
 On your main dashboard, **Clients** (top right of the home page, at `/clients`) lists every client with a switch for
-each tool: Instagram DMs, Instagram Scheduler, LinkedIn and WhatsApp. A switch takes effect at once, without a restart.
+each tool: Instagram DMs, Instagram Scheduler, LinkedIn, WhatsApp, Facebook and Reddit. A tool
+added by an update starts locked for clients whose switches you have already changed. A switch takes effect at once, without a restart.
 
 - A switched-off tool stays on the client's home page as **Locked**, with what it does and an **Unlock** button. The
   message and contact on that page (a WhatsApp number opens a chat, an email opens a mail, or a link) are set once
@@ -300,8 +305,7 @@ What gets emailed: every new dashboard sign-in (method, IP, browser), 8 wrong pa
 
 ## Calendar and Insights
 
-The **home page** has the shared content calendar: **Instagram and LinkedIn** together, with an
-*All / Instagram / LinkedIn* switch. Drag any scheduled post to another day to move it. **+** on a day asks which
+The **home page** has the shared content calendar: every scheduler together, with a switch per platform. Drag any scheduled post to another day to move it. **+** on a day asks which
 platform; Instagram posts open in the Instagram Scheduler's form, LinkedIn posts in the LinkedIn composer. The LinkedIn
 app's **Calendar** tab opens it filtered to LinkedIn (`/#calendar/linkedin`).
 
@@ -418,6 +422,34 @@ up to 3 times, and a post interrupted by a restart is marked failed instead of r
 LinkedIn tokens last about 60 days and cannot be renewed silently; a banner (and optionally a Slack/Discord message)
 warns before a connection expires.
 
+## Facebook and Reddit schedulers
+
+### Facebook Pages
+
+Text, link, photo (up to 10) and video posts to Facebook **Pages**, through the official Pages API. Facebook does not let
+apps post to personal profiles or groups. Connect in **Facebook → Settings**, either way:
+
+- **Paste a token:** Meta Business Settings → System users → Generate token, with `pages_show_list`,
+  `pages_read_engagement` and `pages_manage_posts`, for a system user that has the Page assigned with content access.
+- **Connect with Facebook button:** create a second login configuration in the Meta app (Facebook Login for Business →
+  Configurations) with those permissions, add `https://insta.zealcoder.in/facebook/auth/callback` to the Valid OAuth
+  Redirect URIs, and save the configuration ID in Settings (or as `FB_CONFIG_ID` in `.env`).
+
+The Meta app must be in **Live** mode, or only people with a role on the app can see the posts. Pages of other businesses
+need App Review for the three permissions.
+
+### Reddit
+
+Reddit stopped accepting new API apps on 31 October 2026 and has said public API access ends in March 2027, so there are two modes:
+
+- **Reminder (default, no API):** at the scheduled time the post is *Ready to post*. You get an email (when Resend is set
+  up) and an alert on the home page; **Open in Reddit** opens Reddit's own form filled in, and you press Post.
+- **Automatic:** only with a Reddit app that was approved earlier. Add it in **Reddit → Settings**. Text and link posts
+  then publish by themselves; image posts still use the reminder. Disconnect the account to go back to reminders.
+
+A post is claimed before it is sent, temporary errors retry up to 3 times, and a post whose outcome is unknown is marked
+failed instead of retried, so nothing goes out twice.
+
 ## WhatsApp automation
 
 `/whatsapp/` uses the **WhatsApp Business Cloud API** (hosted by Meta, official), so the number is never at risk of a ban
@@ -518,7 +550,7 @@ npm run dev
 comment polling, uploads and scheduled publishing. `npm run dev` needs a `.env` file.
 
 Layout: `src/linkedin/` (LinkedIn scheduler, mounted at `/linkedin` by `src/server.ts`; pages in `public/linkedin/`),
-`src/engine.ts` (rule matching), `src/queue.ts` (rate-limited sender), `src/webhook.ts`, `src/poller.ts`
+`src/social/` (Facebook and Reddit schedulers; page in `public/social/`), `src/engine.ts` (rule matching), `src/queue.ts` (rate-limited sender), `src/webhook.ts`, `src/poller.ts`
 (comment fallback), `src/scheduler.ts` (publishing, token refresh), `src/api.ts` (dashboard API), `public/` (dashboard).
 
 ---

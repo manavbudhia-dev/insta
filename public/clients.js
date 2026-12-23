@@ -2,7 +2,7 @@
 (() => {
   const $ = (s, r = document) => r.querySelector(s);
   const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-  const NAMES = { dm: 'IG DMs', scheduler: 'IG Scheduler', linkedin: 'LinkedIn', whatsapp: 'WhatsApp' };
+  const NAMES = { dm: 'IG DMs', scheduler: 'IG Scheduler', linkedin: 'LinkedIn', whatsapp: 'WhatsApp', facebook: 'Facebook', reddit: 'Reddit' };
   const ago = (ms) => {
     if (!ms) return 'no activity yet';
     const s = Math.round((Date.now() - ms) / 1000);
@@ -31,7 +31,7 @@
     return j;
   }
 
-  let apps = ['dm', 'scheduler', 'linkedin', 'whatsapp'];
+  let apps = ['dm', 'scheduler', 'linkedin', 'whatsapp', 'facebook', 'reddit'];
   function row(c) {
     const meta = c.online
       ? [c.account?.instagram ? `Instagram @${c.account.instagram}` : `Instagram @${c.ig} · not connected yet`, c.account?.whatsapp ? `WhatsApp ${c.account.whatsapp}` : '', ago(c.lastActivityAt)].filter(Boolean)

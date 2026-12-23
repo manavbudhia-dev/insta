@@ -7,10 +7,11 @@ import crypto from 'node:crypto';
 import express from 'express';
 import { db, getSetting, log, setSetting } from './db.js';
 
-export const APPS = ['dm', 'scheduler', 'linkedin', 'whatsapp'] as const;
+export const APPS = ['dm', 'scheduler', 'linkedin', 'whatsapp', 'facebook', 'reddit'] as const;
 export type AppId = (typeof APPS)[number];
 export const APP_NAMES: Record<AppId, string> = {
   dm: 'Instagram DM Automation', scheduler: 'Instagram Scheduler', linkedin: 'LinkedIn Scheduler', whatsapp: 'WhatsApp Automation',
+  facebook: 'Facebook Scheduler', reddit: 'Reddit Scheduler',
 };
 
 const controlSecret = () => (process.env.CONTROL_SECRET ?? '').trim();
@@ -26,7 +27,8 @@ export function enabledApps(): Record<AppId, boolean> {
   } catch {
     /* damaged value: treat as all on */
   }
-  for (const a of APPS) if (typeof saved[a] === 'boolean') all[a] = saved[a]!;
+  // A tool added after the owner last saved this client's switches starts locked, so an update never unlocks something by itself.
+  if (Object.keys(saved).length) for (const a of APPS) all[a] = saved[a] === true;
   return all;
 }
 export const appEnabled = (id: AppId) => enabledApps()[id];
@@ -100,6 +102,7 @@ export function lastActivity(): number | null {
     q('SELECT MAX(created_at) AS t FROM messages'),
     q('SELECT MAX(created_at) AS t FROM wa_messages'),
     q('SELECT MAX(created_at) AS t FROM posts'),
+    q('SELECT MAX(created_at) AS t FROM social_posts'),
   );
   return t || null;
 }
