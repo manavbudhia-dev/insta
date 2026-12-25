@@ -65,7 +65,7 @@
     pop = document.createElement('div');
     pop.className = 'pop';
     pop.setAttribute('role', 'menu');
-    pop.innerHTML = items.map((it, i) => (it.cap ? `<div class="cap">${esc(it.cap)}</div>` : `<button role="menuitem" type="button" data-i="${i}">${it.icon ? ic(it.icon) : ''}${esc(it.label)}</button>`)).join('');
+    pop.innerHTML = items.map((it, i) => (it.cap ? `<div class="cap">${esc(it.cap)}</div>` : `<button role="menuitem" type="button" data-i="${i}">${it.svg || (it.icon ? ic(it.icon) : '')}${esc(it.label)}</button>`)).join('');
     document.body.appendChild(pop);
     const r = anchor.getBoundingClientRect();
     pop.style.left = Math.max(8, Math.min(innerWidth - pop.offsetWidth - 8, r.right - pop.offsetWidth)) + 'px';
