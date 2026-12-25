@@ -11,6 +11,7 @@ import db, { MEDIA_DIR } from './db.js';
 import { seal, open as unseal } from './crypto.js';
 import * as li from './linkedin.js';
 import { start, stop, isBusy, publishDue, refreshStats, setEnabledCheck } from './scheduler.js';
+import { themedPages } from '../theme.js';
 import { PREFIX, PUBLIC_DIR } from './paths.js';
 import { deleteMedia, mediaIds } from './media.js';
 import { addClient, emitPosts, closeAll } from './events.js';
@@ -54,6 +55,7 @@ app.use(express.json({ limit: '100kb' }));
 app.use((req, _res, next) => { if (req.body === undefined) req.body = {}; next(); });
 app.use(cookieParser());
 app.use((_, res, next) => { res.set({ 'X-Content-Type-Options': 'nosniff', 'X-Frame-Options': 'DENY', 'Referrer-Policy': 'same-origin' }); next(); });
+app.use(themedPages(PUBLIC_DIR));
 app.use(express.static(PUBLIC_DIR, { index: 'index.html' }));
 
 // Any successful change under /api tells open Queue pages to refresh (posts, retries, deletes, webhook imports...).

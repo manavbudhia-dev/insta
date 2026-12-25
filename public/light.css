@@ -1,0 +1,34 @@
+/* Corrections for the light theme. Everything else is derived from the dark styles by src/theme.ts.
+   Loaded last, on light pages only. */
+
+/* ---------- white text and icons on strong fills whose colour is set by another rule ---------- */
+.btn.primary, .btn.ai, #calendar .btn.primary, .studio .btn.primary, .app-ico, .nm-badge,
+.bubble.out, .bubble.out small, .nm-btn.primary, .sp-tab.on, .nm-pbtn, .wa .avatar, .wa .bubble.out small, .wa .badge,
+.side-nav .badge, .wa .citem .cnt, .wa .chip .n, .logo, .step[aria-current=step] b, .av, .av.init { color: #fff; }
+.pf-instagram svg { fill: #fff; }
+
+/* ---------- page background ---------- */
+.plot, .plot .c, .plot .gl { border-color: rgba(60, 70, 140, .16); }
+body { background: radial-gradient(1100px 520px at 12% -10%, rgba(124, 92, 255, .1), transparent 60%), var(--bg); }
+
+/* ---------- charts and hint text ---------- */
+:root {
+  --faint: #666a8e;
+  --s1: #2a78d6; --s2: #d95926;
+  --r1: #cde2fb; --r2: #9ec5f4; --r3: #5598e7; --r4: #256abf; --r5: #104281;
+}
+#main svg [stroke="rgba(255,255,255,.07)"] { stroke: rgba(30, 27, 75, .1); }
+#main svg circle[fill="#0b0e2a"] { fill: #fff; }
+
+/* ---------- cards need an edge on a light page ---------- */
+.panel, .card, .app { box-shadow: 0 1px 2px rgba(30, 27, 75, .05), 0 6px 20px rgba(30, 27, 75, .05); }
+
+/* ---------- promo card ---------- */
+.promo { background: linear-gradient(180deg, #e4dcff, #f6f3ff); }
+.promo p { color: #4b4a6b; }
+
+/* ---------- WhatsApp phone preview: WhatsApp's own light colours ---------- */
+.nm-pbtn { background: rgba(255, 255, 255, .16); }
+.phone .ph-msg { background: #fff; color: #111b21; }
+.phone .ph-msg span[style*="#53bdeb"] { color: #027eb5 !important; }
+.wa .avatar { color: #fff !important; }

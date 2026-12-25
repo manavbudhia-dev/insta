@@ -22,6 +22,7 @@ import { startScheduler } from './scheduler.js';
 import { createSocialApp } from './social/routes.js';
 import { startSocial, stopSocial } from './social/scheduler.js';
 import { PLATFORMS } from './social/store.js';
+import { theme, themedPages } from './theme.js';
 import { receiveWebhook, verifyWebhook } from './webhook.js';
 
 assertConfig();
@@ -66,6 +67,8 @@ app.post(
 );
 
 // Uploaded media must be publicly reachable: Instagram downloads it when a post is published.
+app.use(theme(publicDir));
+
 app.use('/media', express.static(path.join(config.dataDir, 'media'), {
   maxAge: '1h', index: false, dotfiles: 'deny',
   // Files here are only ever images or video; if anything else were served, it must not be able to run script.
@@ -210,6 +213,7 @@ app.get(['/dm', '/dm/'], locked('dm', () => false), (_req, res) => res.sendFile(
 app.get(['/scheduler', '/scheduler/'], locked('scheduler', () => false), (_req, res) => res.sendFile(path.join(publicDir, 'index.html')));
 app.get('/locked', (_req, res) => res.sendFile(path.join(publicDir, 'locked.html')));
 app.get('/clients', (_req, res) => res.sendFile(path.join(publicDir, 'clients.html')));
+app.use(themedPages(publicDir));
 app.use(express.static(publicDir, { extensions: ['html'], index: false }));
 
 // Never leak stack traces or internals; oversized or malformed requests get a plain JSON answer.
