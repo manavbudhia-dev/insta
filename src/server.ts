@@ -18,7 +18,9 @@ import { startFlowTimer } from './flows.js';
 import { startSnapshots } from './insights.js';
 import { startPoller } from './poller.js';
 import { startQueue, stopQueue } from './queue.js';
+import { remindersRouter, startReminders } from './reminders.js';
 import { startScheduler } from './scheduler.js';
+import { telegramAlertsOn } from './telegram.js';
 import { createSocialApp } from './social/routes.js';
 import { startSocial, stopSocial } from './social/scheduler.js';
 import { PLATFORMS } from './social/store.js';
@@ -118,9 +120,9 @@ const linkedin = createLinkedInApp({
   isOwner: isLoggedIn, endOwnerSession: endSession, enabled: () => appEnabled('linkedin'),
   // The owner shows up in the LinkedIn section under their Google name and photo.
   ownerProfile: (req: express.Request) => currentUser(req),
-  // Connection reminders and AI-content alerts also go to the owner by email; invites are emailed to new members.
+  // Connection reminders, failed posts and AI-content alerts also go to the owner by Telegram and email; invites are emailed to new members.
   notifier: {
-    enabled: () => mailConfigured() && alertRecipients().length > 0,
+    enabled: () => telegramAlertsOn() || (mailConfigured() && alertRecipients().length > 0),
     send: (text: string) => notifyOwner(`LinkedIn: ${text.replace(/^Autopilot:\s*/, '').split(/(?<=\.)\s|:\s+https?:/)[0].slice(0, 90)}`, text, { tag: 'linkedin' }),
   },
   mailer: { enabled: mailConfigured, send: sendMail },
@@ -171,6 +173,7 @@ app.use('/api/leadfinder/router', requireLogin, routerRouter);
 app.use('/api/leadfinder', requireLogin, leadFinderRouter);
 app.get('/api/apps', requireLogin, (_req, res) => void res.json({ ...appsView(), clients: clientsAvailable() }));
 app.use('/api/clients', requireLogin, clientsRouter);
+app.use('/api/reminders', requireLogin, remindersRouter);
 
 // Instagram OAuth. The state is a signed, short-lived token minted only for a signed-in admin,
 // so the callback (a cross-site redirect that carries no session cookie) is still protected.
@@ -235,6 +238,7 @@ const server = app.listen(config.port, () => {
   startScheduler();
   startSocial();
   startFlowTimer();
+  startReminders();
   startWebhookWatch();
   startSnapshots();
   linkedin.start();

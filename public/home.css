@@ -242,3 +242,18 @@ a.row:hover { border-color: var(--line-2); }
 .rt-steps code { background: var(--raise); padding: 1px 6px; border-radius: 6px; }
 .rt-steps .btn.small, .lf .btn.small { height: 28px; padding: 0 10px; font-size: 12.5px; vertical-align: middle; }
 .lf-form > label { align-self: end; }
+
+/* ---------- reminders ---------- */
+.rem { margin-top: 18px; scroll-margin-top: 16px; }
+.rem .list { margin-top: 14px; }
+.rem .btn.small { height: 32px; padding: 0 11px; font-size: 13px; }
+.rem .lf-form input[type=text], .rem .lf-form input[type=datetime-local] { height: 42px; border-radius: 11px; border: 1px solid var(--line-2); background: var(--bg); color: var(--text); padding: 0 12px; font: 14px var(--font); min-width: 0; width: 100%; }
+.rem-wide { grid-column: 1 / -1; }
+.rem-row .txt b, .rem-row .txt span { white-space: normal; overflow-wrap: anywhere; }
+.rem-row .txt .late { color: var(--warn); }
+.rem-row.done .txt b { text-decoration: line-through; color: var(--muted); }
+.rem-acts { display: flex; gap: 6px; flex: none; }
+.rem-tg { margin-top: 22px; padding-top: 18px; border-top: 1px solid var(--line); }
+.rem-tg h3 { font-size: 15px; margin-bottom: 10px; }
+.rem-tg [hidden] { display: none; }
+@media (max-width: 560px) { .rem-row { flex-wrap: wrap; } .rem-row .txt { flex-basis: 100%; } }

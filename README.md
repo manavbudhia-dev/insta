@@ -25,6 +25,9 @@ content calendar for every scheduler, a "Needs attention" list and the next sche
 | Facebook Scheduler | `/facebook/` | New post, posts, settings |
 | Reddit Scheduler | `/reddit/` | New post, posts, settings |
 
+The home page also has **Reminders**: connect your own Telegram bot there and reminders, failed posts, expiring LinkedIn
+connections and sign-in alerts are sent to it. The same bot is used by the Lead Router.
+
 Every mini app has **All apps** to go back home. Old links such as `/#inbox` still work and open the right mini app.
 
 ## Quick start (one command)
