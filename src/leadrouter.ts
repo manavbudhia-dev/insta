@@ -16,50 +16,14 @@ import { getSetting, log, redact, setSetting } from './db.js';
 import { lfConfig } from './leadsync.js';
 import { findSheetsCredential, n8n, n8nStatus, normBase, SetupError, SHEETS_CRED_TYPE, sheetId } from './n8nsetup.js';
 import { saveHookConfig } from './outhook.js';
+import { findTelegramChat, tg, validToken } from './telegram.js';
 import { open, seal } from './vault.js';
 import { saveHookUrl as saveWaHookUrl } from './whatsapp/hook.js';
 
+export { findTelegramChat };
 export const ROUTER_NAME = 'Lead Router: Instagram + WhatsApp + LinkedIn → LeadFinder, Sheet, Telegram';
 export const SHEET_TAB = 'All Leads';
 export const SHEET_COLUMNS = ['Lead ID', 'Updated', 'Name', 'Channel', 'Handle', 'Email', 'Phone', 'Status', 'Score', 'Temperature', 'Stage', 'Last message', 'Profile', 'LeadFinder'];
-const TELEGRAM_API = process.env.TELEGRAM_API ?? 'https://api.telegram.org';
-
-// ---------------------------------------------------------------- Telegram
-async function tg(token: string, method: string, body?: unknown): Promise<any> {
-  let res: Response;
-  try {
-    res = await fetch(`${TELEGRAM_API}/bot${token}/${method}`, {
-      method: body ? 'POST' : 'GET',
-      headers: body ? { 'Content-Type': 'application/json' } : {},
-      body: body ? JSON.stringify(body) : undefined,
-      signal: AbortSignal.timeout(15_000),
-    });
-  } catch (e) {
-    throw new SetupError(`Could not reach Telegram: ${redact((e as Error).message)}`);
-  }
-  const j = (await res.json().catch(() => ({}))) as { ok?: boolean; result?: any; description?: string };
-  if (!j.ok) throw new SetupError(res.status === 401 || res.status === 404 ? 'Telegram did not accept the bot token. Copy it again from @BotFather.' : `Telegram: ${j.description ?? res.status}`);
-  return j.result;
-}
-
-const validToken = (t: string) => /^\d{5,}:[\w-]{30,}$/.test(t);
-
-/** After you send any message to your bot, this finds your chat. */
-export async function findTelegramChat(rawToken: unknown) {
-  const token = String(rawToken ?? '').trim() || open(getSetting('tg_token'));
-  if (!validToken(token)) throw new SetupError('Paste the bot token from @BotFather (it looks like 123456789:AA…).');
-  const bot = await tg(token, 'getMe');
-  const updates = (await tg(token, 'getUpdates?limit=50&timeout=0')) as any[];
-  const msg = [...updates].reverse().map((u) => u.message ?? u.channel_post ?? u.my_chat_member).find((m) => m?.chat?.id);
-  setSetting('tg_token', seal(token));
-  setSetting('tg_bot', String(bot.username ?? ''));
-  if (!msg) return { found: false, bot: bot.username as string };
-  const c = msg.chat;
-  const name = c.title || [c.first_name, c.last_name].filter(Boolean).join(' ') || c.username || String(c.id);
-  setSetting('tg_chat_id', String(c.id));
-  setSetting('tg_chat_name', name);
-  return { found: true, bot: bot.username as string, chatId: String(c.id), chatName: name };
-}
 
 // ---------------------------------------------------------------- the workflow
 /** The n8n Code node that turns an incoming event into a lead (or skips it). Plain JS, run by n8n. */

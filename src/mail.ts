@@ -5,6 +5,7 @@
 import crypto from 'node:crypto';
 import { config } from './config.js';
 import { log } from './db.js';
+import { alertTelegram } from './telegram.js';
 
 export interface Mail {
   to: string | string[];
@@ -52,8 +53,16 @@ export async function sendMail(m: Mail): Promise<{ id: string } | null> {
   return { id: String(json.id ?? '') };
 }
 
-/** Fire-and-forget email to the owner's alert address(es). Never throws; failures go to the activity log. */
-export function notifyOwner(subject: string, text: string, opts: { tag?: string; key?: string } = {}): Promise<boolean> {
+/**
+ * Fire-and-forget alert to the owner: Telegram when it is connected on the home page, and email when it is set up.
+ * Never throws; failures go to the activity log. Resolves true when at least one of them took it.
+ */
+export async function notifyOwner(subject: string, text: string, opts: { tag?: string; key?: string } = {}): Promise<boolean> {
+  const [telegram, email] = await Promise.all([alertTelegram(opts.tag === 'linkedin' ? text : `${subject}\n\n${text}`), emailOwner(subject, text, opts)]);
+  return telegram || email;
+}
+
+function emailOwner(subject: string, text: string, opts: { tag?: string; key?: string }): Promise<boolean> {
   const to = alertRecipients();
   if (!mailConfigured() || !to.length) return Promise.resolve(false);
   const key = opts.key ?? crypto.createHash('sha256').update(`${subject}\n${text}`).digest('hex');

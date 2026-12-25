@@ -1,6 +1,8 @@
 import { appEnabled } from './apps.js';
-import { db, log, prune } from './db.js';
+import { db, log, prune, redact } from './db.js';
+import { config } from './config.js';
 import { acct, checkTokenExpiry, connected, ig, type IgError } from './instagram.js';
+import { notifyOwner } from './mail.js';
 
 export interface PostMedia {
   url: string;
@@ -120,6 +122,8 @@ async function runPost(post: Post): Promise<void> {
   } catch (e) {
     db.prepare("UPDATE posts SET status = 'failed', error = ? WHERE id = ?").run((e as Error).message, post.id);
     log('error', `Scheduled post #${post.id} failed: ${(e as Error).message}`);
+    const cap = post.caption.replace(/\s+/g, ' ').trim();
+    void notifyOwner(`Instagram ${post.type === 'STORIES' ? 'Story' : post.type === 'REELS' ? 'Reel' : 'post'} failed`, `${cap ? `“${[...cap].slice(0, 80).join('')}”\n\n` : ''}${redact((e as Error).message)}\n\nFix and retry it here:\n${config.baseUrl}/scheduler/#posts`, { tag: 'instagram', key: `ig-failed-${post.id}-${Date.now()}` });
   }
 }
 

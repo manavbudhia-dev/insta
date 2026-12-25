@@ -1,7 +1,8 @@
 import fs from 'node:fs';
 import db, { tokenFor } from './db.js';
 import { createPost, shareStats, uploadImage, uploadVideo, waitForVideo } from './linkedin.js';
-import { checkExpiry } from './settings.js';
+import { checkExpiry, sendWebhook, alertsOn, appUrl } from './settings.js';
+import { PREFIX } from './paths.js';
 import { runAuto } from './autogen.js';
 import { emitPosts } from './events.js';
 import { pathOf, mediaIds, deleteMedia, sweepOrphans } from './media.js';
@@ -92,6 +93,11 @@ async function publishOne(id) {
     // "and status='publishing'" so a later change by a person is never overwritten by a stale result.
     db.prepare("update posts set status=?, error=?, when_at=? where id=? and status='publishing'")
       .run(retry ? 'scheduled' : 'failed', String(e.message || e).slice(0, 500), retry ? Date.now() + post.attempts * 5 * 60_000 : post.when_at, id);
+    if (!retry && alertsOn()) {
+      const where = appUrl() ? `\n\nFix and retry it here:\n${appUrl()}${PREFIX}/queue.html` : '';
+      sendWebhook(`Autopilot: a LinkedIn post failed.\n\n“${String(post.text).replace(/\s+/g, ' ').slice(0, 80)}”\n\n${String(e.message || e).slice(0, 300)}${where}`)
+        .catch((err) => console.error('LinkedIn failure alert:', err.message));
+    }
     return;
   }
   // From here on the post IS on LinkedIn. Nothing below may turn it back into "failed" (that invites a duplicate on retry).

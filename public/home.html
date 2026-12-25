@@ -81,6 +81,31 @@
       </div>
     </section>
 
+    <section class="panel rem" id="reminders" aria-labelledby="rem-title">
+      <div class="panel-head"><h2 id="rem-title">Reminders</h2><span class="lf-state" id="rem-state"></span></div>
+      <p class="muted small">Sent to your Telegram when they are due. Failed posts and expiring connections are sent there too.</p>
+      <div id="rem-list" class="list"><div class="skeleton"></div></div>
+      <form id="rem-form" class="lf-form" autocomplete="off">
+        <label>Remind me to<input name="title" type="text" maxlength="200" required placeholder="Reconnect LinkedIn"></label>
+        <label>When<input name="when" type="datetime-local" required></label>
+        <label class="rem-wide">Note <span class="muted small">Optional</span><input name="note" type="text" maxlength="1000"></label>
+        <div class="lf-row"><button class="btn primary" type="submit" id="rem-save">Add reminder</button><button class="btn ghost" type="button" id="rem-cancel" hidden>Cancel</button></div>
+      </form>
+      <div class="rem-tg">
+        <h3>Telegram</h3>
+        <div id="tg-on" class="lf-row" hidden><span id="tg-who"></span><label class="switch"><input type="checkbox" id="tg-alerts"><span class="track"></span>Send alerts</label><button class="btn small" type="button" id="tg-test">Send a test</button><button class="btn small ghost" type="button" id="tg-change">Change bot</button></div>
+        <form id="tg-form" class="lf-form" autocomplete="off" hidden>
+          <ol class="rt-steps muted small rem-wide">
+            <li>In Telegram open <b>@BotFather</b>, send <code>/newbot</code> and copy the token.</li>
+            <li>Open your new bot and send it any message.</li>
+            <li>Paste the token here and press <b>Connect</b>.</li>
+          </ol>
+          <label>Bot token<input name="token" type="password" autocomplete="off" placeholder="123456789:AA…"></label>
+          <div class="lf-row"><button class="btn primary" type="submit" id="tg-connect">Connect</button></div>
+        </form>
+      </div>
+    </section>
+
     <section class="panel lf" id="lf" aria-labelledby="lf-title">
       <div class="panel-head"><h2 id="lf-title">Send leads to LeadFinder</h2><span class="lf-state" id="lf-state"></span></div>
       <p class="muted small">Everyone who messages you on Instagram or WhatsApp becomes a lead in LeadFinder, where you can score them, track the stage and find their email. Emails and phone numbers people type in chat are saved too.</p>
@@ -117,6 +142,7 @@
 
   <div id="toast" class="toast" hidden></div>
   <script src="/home.js"></script>
+  <script src="/reminders.js"></script>
 <script src="/theme.js"></script>
 </body>
 </html>
