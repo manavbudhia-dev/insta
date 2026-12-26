@@ -4,7 +4,7 @@
  */
 import crypto from 'node:crypto';
 import { firstTime, getSetting, redact, setSetting } from '../db.js';
-import { sign } from '../outhook.js';
+import { sendToCrm, sign } from '../outhook.js';
 import { open, seal } from '../vault.js';
 import { waLog } from './store.js';
 
@@ -89,6 +89,7 @@ export async function deliverTest() {
 }
 
 export function emit(event: Exclude<WaEvent, 'whatsapp.test'>, data: Record<string, unknown>): void {
+  sendToCrm(event, data, account());
   const cfg = hookConfig();
   if (!cfg.url || !cfg.secret || !cfg.events.includes(event)) return;
   const { delivery, raw } = body(event, data);

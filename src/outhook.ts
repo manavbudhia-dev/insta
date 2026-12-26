@@ -27,7 +27,7 @@ export function hookConfig(): HookConfig {
 
 /** True when a URL is set, so callers can skip extra work (like a profile lookup) when nobody is listening. */
 export function hookActive(): boolean {
-  return !!getSetting('outhook_url');
+  return !!getSetting('outhook_url') || crmActive();
 }
 
 export function newSecret(): string {
@@ -104,11 +104,38 @@ export async function deliverNow(event: HookEvent, data: Record<string, unknown>
   return r;
 }
 
+/**
+ * A second, fixed listener next to n8n: Zealcoder CRM (CRM_HOOK_URL + CRM_HOOK_SECRET in .env). It gets every Instagram
+ * and WhatsApp event whatever the n8n webhook is set to, so chats reach the CRM even when n8n is off or down.
+ */
+export function crmActive(): boolean {
+  return /^https?:\/\//.test(process.env.CRM_HOOK_URL ?? '') && !!process.env.CRM_HOOK_SECRET;
+}
+const CRM_RETRY_MS = (process.env.CRM_RETRY_MS ?? '5000,30000,120000,600000').split(',').map(Number).filter((n) => n >= 0);
+export function sendToCrm(event: string, data: Record<string, unknown>, from: Record<string, unknown>): void {
+  if (!crmActive()) return;
+  const delivery = crypto.randomUUID();
+  const raw = JSON.stringify({ event, delivery, created_at: new Date().toISOString(), account: from, data });
+  const cfg = { url: process.env.CRM_HOOK_URL!, secret: process.env.CRM_HOOK_SECRET!, events: [] };
+  void (async () => {
+    for (let attempt = 0; ; attempt++) {
+      const r = await post(cfg, event as HookEvent, raw, delivery);
+      if (r.ok) return;
+      if (attempt >= CRM_RETRY_MS.length || (r.status >= 400 && r.status < 500 && r.status !== 408 && r.status !== 429)) {
+        if (firstTime(`crm-fail:${Math.floor(Date.now() / 3600_000)}`)) log('warn', `CRM: could not deliver "${event}" (${r.error}).`);
+        return;
+      }
+      await new Promise((res) => setTimeout(res, CRM_RETRY_MS[attempt]).unref());
+    }
+  })();
+}
+
 let inFlight = 0;
 export const hookDeliveriesInFlight = () => inFlight;
 
 /** Fire-and-forget. Never throws; failures are retried a couple of times, then logged (at most once an hour). */
 export function emit(event: Exclude<HookEvent, 'test'>, data: Record<string, unknown>): void {
+  sendToCrm(event, data, account());
   const cfg = hookConfig();
   if (!cfg.url || !cfg.secret || !cfg.events.includes(event)) return;
   const delivery = crypto.randomUUID();

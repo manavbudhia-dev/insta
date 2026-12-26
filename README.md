@@ -584,6 +584,11 @@ Each person is sent once. They are sent again when they type an email or phone n
 Sending runs in the background with retries and never delays automatic replies. `LEADFINDER_URL` and
 `LEADFINDER_TOKEN` in `.env` also work instead of the home-page form.
 
+### Zealcoder CRM
+
+Set `CRM_HOOK_URL` and `CRM_HOOK_SECRET` in `.env` and every Instagram and WhatsApp message, in and out, also goes to the
+CRM, separately from the n8n webhook. Failed deliveries are retried for about 12 minutes.
+
 ### Lead Router in n8n (recommended)
 
 The same card can build a **Lead Router** workflow in your n8n in one click: Instagram DMs and comments, WhatsApp
