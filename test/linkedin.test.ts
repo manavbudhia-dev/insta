@@ -225,7 +225,7 @@ test('the launcher at / and the two Instagram mini apps at /dm/ and /scheduler/'
   // The shared content calendar lives on the home page; home.js loads it once it knows which schedulers are on.
   assert.match(homeHtml, /src="\/home.js"/);
   assert.match(await (await fetch(APP + '/home.js')).text(), /s\.src = '\/calendar\.js'/);
-  assert.match(homeHtml, /href="\/calendar.css"/);
+  assert.match(homeHtml, /href="\/calendar\.css[?"]/);
   assert.match(home.headers.get('content-security-policy')!, /script-src 'self';/);
   for (const p of ['/dm/', '/scheduler/', '/dm', '/scheduler']) {
     const r = await fetch(APP + p);

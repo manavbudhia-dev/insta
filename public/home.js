@@ -16,6 +16,7 @@
     facebook: '<path d="M14 21v-7h3l.5-4H14V8a1.5 1.5 0 0 1 1.5-1.5H18V3h-3a5 5 0 0 0-5 5v2H7v4h3v7z"/>',
     reddit: '<path d="M21 11.5a8.5 8.5 0 0 1-12.6 7.4L3 21l2.1-5.4A8.5 8.5 0 1 1 21 11.5z"/><path d="M12.5 15.5v-7m-3 3 3-3 3 3"/>',
     arrow: '<path d="M5 12h14m-7-7 7 7-7 7"/>',
+    users: '<circle cx="9" cy="8" r="4"/><path d="M2 21a7 7 0 0 1 14 0M16 4.3a4 4 0 0 1 0 7.4M18.5 14.6A7 7 0 0 1 22 21"/>', grid: '<rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/>', logout: '<path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4M16 17l5-5-5-5M21 12H9"/>',
     refresh: '<path d="M21 12a9 9 0 0 1-15.5 6.2L3 16m0 5v-5h5M3 12a9 9 0 0 1 15.5-6.2L21 8m0-5v5h-5"/>',
     check: '<path d="M20 6 9 17l-5-5"/>', x: '<path d="M18 6 6 18M6 6l12 12"/>', right: '<path d="m9 18 6-6-6-6"/>', plus: '<path d="M5 12h14M12 5v14"/>',
     image: '<rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="9" cy="9" r="2"/><path d="m21 15-3-3-9 9"/>',
@@ -106,9 +107,8 @@
     },
   };
   async function loadCalendar() {
-    if (!calViews.posts) return;
+    if (!calViews.posts) return lockedCalendar();
     try { await calViews.posts(); } catch (e) { $('#calendar').innerHTML = `<div class="panel empty">${esc(e.message)}</div>`; }
-    if (location.hash.startsWith('#calendar')) $('#cal-home').scrollIntoView({ block: 'start' });
   }
 
 
@@ -395,82 +395,161 @@
     e.target.reset();
     start();
   });
-  $('#signout').onclick = async () => {
+  async function signOut() {
     await fetch('/api/logout', { method: 'POST' }).catch(() => {});
     showLogin();
-  };
+  }
 
   // ---------- hub ----------
   // Which apps this workspace has. A client's owner switches them on the main dashboard; locked ones are shown as upgrades.
   let appsInfo = { apps: { dm: true, scheduler: true, linkedin: true, whatsapp: true, facebook: true, reddit: true }, upsell: {}, clients: false };
   const on = (id) => appsInfo.apps[id] !== false;
   let ownerOnly = false; // hide the owner's tools: client workspaces and team members
-  const PERKS = {
-    dm: ['Instant replies to DMs and comments', 'Comment-to-DM with links', 'Visual flows and inbox'],
-    scheduler: ['Plan posts, reels and stories', 'Calendar that publishes on time', 'Post insights'],
-    linkedin: ['Schedule posts for profiles and pages', 'AI-written drafts', 'Analytics'],
-    whatsapp: ['Auto-replies with buttons', 'Template broadcasts', 'Shared WhatsApp inbox'],
-    facebook: ['Schedule posts to your Pages', 'Photos, videos and links', 'Publishes on time by itself'],
-    reddit: ['Plan posts per community', 'Opens in Reddit filled in, on time', 'One calendar with everything else'],
+  // Platform marks come from Simple Icons (CC0).
+  const MARK = {
+    instagram: 'M7.0301.084c-1.2768.0602-2.1487.264-2.911.5634-.7888.3075-1.4575.72-2.1228 1.3877-.6652.6677-1.075 1.3368-1.3802 2.127-.2954.7638-.4956 1.6365-.552 2.914-.0564 1.2775-.0689 1.6882-.0626 4.947.0062 3.2586.0206 3.6671.0825 4.9473.061 1.2765.264 2.1482.5635 2.9107.308.7889.72 1.4573 1.388 2.1228.6679.6655 1.3365 1.0743 2.1285 1.38.7632.295 1.6361.4961 2.9134.552 1.2773.056 1.6884.069 4.9462.0627 3.2578-.0062 3.668-.0207 4.9478-.0814 1.28-.0607 2.147-.2652 2.9098-.5633.7889-.3086 1.4578-.72 2.1228-1.3881.665-.6682 1.0745-1.3378 1.3795-2.1284.2957-.7632.4966-1.636.552-2.9124.056-1.2809.0692-1.6898.063-4.948-.0063-3.2583-.021-3.6668-.0817-4.9465-.0607-1.2797-.264-2.1487-.5633-2.9117-.3084-.7889-.72-1.4568-1.3876-2.1228C21.2982 1.33 20.628.9208 19.8378.6165 19.074.321 18.2017.1197 16.9244.0645 15.6471.0093 15.236-.005 11.977.0014 8.718.0076 8.31.0215 7.0301.0839m.1402 21.6932c-1.17-.0509-1.8053-.2453-2.2287-.408-.5606-.216-.96-.4771-1.3819-.895-.422-.4178-.6811-.8186-.9-1.378-.1644-.4234-.3624-1.058-.4171-2.228-.0595-1.2645-.072-1.6442-.079-4.848-.007-3.2037.0053-3.583.0607-4.848.05-1.169.2456-1.805.408-2.2282.216-.5613.4762-.96.895-1.3816.4188-.4217.8184-.6814 1.3783-.9003.423-.1651 1.0575-.3614 2.227-.4171 1.2655-.06 1.6447-.072 4.848-.079 3.2033-.007 3.5835.005 4.8495.0608 1.169.0508 1.8053.2445 2.228.408.5608.216.96.4754 1.3816.895.4217.4194.6816.8176.9005 1.3787.1653.4217.3617 1.056.4169 2.2263.0602 1.2655.0739 1.645.0796 4.848.0058 3.203-.0055 3.5834-.061 4.848-.051 1.17-.245 1.8055-.408 2.2294-.216.5604-.4763.96-.8954 1.3814-.419.4215-.8181.6811-1.3783.9-.4224.1649-1.0577.3617-2.2262.4174-1.2656.0595-1.6448.072-4.8493.079-3.2045.007-3.5825-.006-4.848-.0608M16.953 5.5864A1.44 1.44 0 1 0 18.39 4.144a1.44 1.44 0 0 0-1.437 1.4424M5.8385 12.012c.0067 3.4032 2.7706 6.1557 6.173 6.1493 3.4026-.0065 6.157-2.7701 6.1506-6.1733-.0065-3.4032-2.771-6.1565-6.174-6.1498-3.403.0067-6.156 2.771-6.1496 6.1738M8 12.0077a4 4 0 1 1 4.008 3.9921A3.9996 3.9996 0 0 1 8 12.0077', whatsapp: 'M17.472 14.382c-.297-.149-1.758-.867-2.03-.967-.273-.099-.471-.148-.67.15-.197.297-.767.966-.94 1.164-.173.199-.347.223-.644.075-.297-.15-1.255-.463-2.39-1.475-.883-.788-1.48-1.761-1.653-2.059-.173-.297-.018-.458.13-.606.134-.133.298-.347.446-.52.149-.174.198-.298.298-.497.099-.198.05-.371-.025-.52-.075-.149-.669-1.612-.916-2.207-.242-.579-.487-.5-.669-.51-.173-.008-.371-.01-.57-.01-.198 0-.52.074-.792.372-.272.297-1.04 1.016-1.04 2.479 0 1.462 1.065 2.875 1.213 3.074.149.198 2.096 3.2 5.077 4.487.709.306 1.262.489 1.694.625.712.227 1.36.195 1.871.118.571-.085 1.758-.719 2.006-1.413.248-.694.248-1.289.173-1.413-.074-.124-.272-.198-.57-.347m-5.421 7.403h-.004a9.87 9.87 0 01-5.031-1.378l-.361-.214-3.741.982.998-3.648-.235-.374a9.86 9.86 0 01-1.51-5.26c.001-5.45 4.436-9.884 9.888-9.884 2.64 0 5.122 1.03 6.988 2.898a9.825 9.825 0 012.893 6.994c-.003 5.45-4.437 9.884-9.885 9.884m8.413-18.297A11.815 11.815 0 0012.05 0C5.495 0 .16 5.335.157 11.892c0 2.096.547 4.142 1.588 5.945L.057 24l6.305-1.654a11.882 11.882 0 005.683 1.448h.005c6.554 0 11.89-5.335 11.893-11.893a11.821 11.821 0 00-3.48-8.413Z', linkedin: 'M20.447 20.452h-3.554v-5.569c0-1.328-.027-3.037-1.852-3.037-1.853 0-2.136 1.445-2.136 2.939v5.667H9.351V9h3.414v1.561h.046c.477-.9 1.637-1.85 3.37-1.85 3.601 0 4.267 2.37 4.267 5.455v6.286zM5.337 7.433c-1.144 0-2.063-.926-2.063-2.065 0-1.138.92-2.063 2.063-2.063 1.14 0 2.064.925 2.064 2.063 0 1.139-.925 2.065-2.064 2.065zm1.782 13.019H3.555V9h3.564v11.452zM22.225 0H1.771C.792 0 0 .774 0 1.729v20.542C0 23.227.792 24 1.771 24h20.451C23.2 24 24 23.227 24 22.271V1.729C24 .774 23.2 0 22.222 0h.003z', facebook: 'M9.101 23.691v-7.98H6.627v-3.667h2.474v-1.58c0-4.085 1.848-5.978 5.858-5.978.401 0 .955.042 1.468.103a8.68 8.68 0 0 1 1.141.195v3.325a8.623 8.623 0 0 0-.653-.036 26.805 26.805 0 0 0-.733-.009c-.707 0-1.259.096-1.675.309a1.686 1.686 0 0 0-.679.622c-.258.42-.374.995-.374 1.752v1.297h3.919l-.386 2.103-.287 1.564h-3.246v8.245C19.396 23.238 24 18.179 24 12.044c0-6.627-5.373-12-12-12s-12 5.373-12 12c0 5.628 3.874 10.35 9.101 11.647Z', reddit: 'M12 0C5.373 0 0 5.373 0 12c0 3.314 1.343 6.314 3.515 8.485l-2.286 2.286C.775 23.225 1.097 24 1.738 24H12c6.627 0 12-5.373 12-12S18.627 0 12 0Zm4.388 3.199c1.104 0 1.999.895 1.999 1.999 0 1.105-.895 2-1.999 2-.946 0-1.739-.657-1.947-1.539v.002c-1.147.162-2.032 1.15-2.032 2.341v.007c1.776.067 3.4.567 4.686 1.363.473-.363 1.064-.58 1.707-.58 1.547 0 2.802 1.254 2.802 2.802 0 1.117-.655 2.081-1.601 2.531-.088 3.256-3.637 5.876-7.997 5.876-4.361 0-7.905-2.617-7.998-5.87-.954-.447-1.614-1.415-1.614-2.538 0-1.548 1.255-2.802 2.803-2.802.645 0 1.239.218 1.712.585 1.275-.79 2.881-1.291 4.64-1.365v-.01c0-1.663 1.263-3.034 2.88-3.207.188-.911.993-1.595 1.959-1.595Zm-8.085 8.376c-.784 0-1.459.78-1.506 1.797-.047 1.016.64 1.429 1.426 1.429.786 0 1.371-.369 1.418-1.385.047-1.017-.553-1.841-1.338-1.841Zm7.406 0c-.786 0-1.385.824-1.338 1.841.047 1.017.634 1.385 1.418 1.385.785 0 1.473-.413 1.426-1.429-.046-1.017-.721-1.797-1.506-1.797Zm-3.703 4.013c-.974 0-1.907.048-2.77.135-.147.015-.241.168-.183.305.483 1.154 1.622 1.964 2.953 1.964 1.33 0 2.47-.81 2.953-1.964.057-.137-.037-.29-.184-.305-.863-.087-1.795-.135-2.769-.135Z',
   };
+  const mark = (p) => `<span class="ov-mark ${p}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="${MARK[p]}"/></svg></span>`;
+  const OUT = '<svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 18 19 5M9 5h10v10"/></svg>';
+  const LOCK = '<svg class="i" viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="10" width="16" height="11" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3M12 14.5v2"/></svg>';
+  const CLOCK = '<svg class="i" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="M12 6v6l4 2"/></svg>';
+  const ART = {
+    dm: `<svg class="ov-art" viewBox="0 0 160 110" aria-hidden="true"><path class="dash" d="M4 104c10-24 30-32 58-27 12 2 4 14 18 21 22 10 68 0 72-26 2-14-14-14-22-2-8 11 0 24 26 21"/><path class="a3" d="m52 38 70-24-46 38z"/><path class="a2" d="m122 14-52 40-2 20z"/><path class="a1" d="m122 14-28 53-20-10z"/><path class="tick" d="m124 9-1-8M130 12l9-8M132 19l9 1"/></svg>`,
+    whatsapp: `<svg class="ov-art" viewBox="0 0 160 110" aria-hidden="true"><path class="b2" d="M88 50h36a17 17 0 0 1 17 17v16a17 17 0 0 1-2 8l3 14-15-6H88a17 17 0 0 1-17-17V67a17 17 0 0 1 17-17z"/><path class="b1" d="M46 28h47a17 17 0 0 1 17 17v13a17 17 0 0 1-17 17H52l-20 9 4-14a17 17 0 0 1-7-12V45a17 17 0 0 1 17-17z"/><g class="dot"><circle cx="54" cy="52" r="4"/><circle cx="69" cy="52" r="4"/><circle cx="84" cy="52" r="4"/></g><path class="tick" d="m110 18-4-13M118 22l12-14M121 32l14-2"/></svg>`,
+  };
+  const pill = ([cls, label]) => `<span class="ov-pill ${cls}">${esc(label)}</span>`;
+  const stat = ([v, l]) => `<div><b>${v == null ? '–' : num(v)}</b><span>${esc(l)}</span></div>`;
+
+  /** DM and WhatsApp automation: the big cards. */
+  const feature = (a) => `
+    <section class="ov-card ov-feature ${a.id}">
+      <div class="ov-fhead">${mark(a.mark)}<div class="ov-ftext"><h2>${esc(a.name)} ${pill(a.state)}</h2><p>${esc(a.sub)}</p></div><a class="ov-link" href="${a.href}">Open app${OUT}</a></div>
+      <div class="ov-stats">${a.stats.map(stat).join('')}</div>
+      <div class="ov-banner">${ART[a.id]}<div><h3>${esc(a.tip[0])}</h3><p>${esc(a.tip[1])}</p></div><a class="ov-btn solid" href="${a.tip[3]}">${a.tip[4] ? ic(a.tip[4]) : ''}${esc(a.tip[2])}</a></div>
+    </section>`;
+  const schedCard = (a) => `
+    <section class="ov-card ov-app">
+      <div class="ov-atop">${mark(a.mark)}${pill(a.state)}</div>
+      <h3>${esc(a.name)}</h3>
+      <div class="ov-stats two">${a.stats.map(stat).join('')}</div>
+      <div class="ov-afoot"><a class="ov-btn line" href="${a.create}">${ic('plus')}Create post</a><a class="ov-link" href="${a.href}">Open app${OUT}</a></div>
+    </section>`;
   const lockedCard = (a) => `
-    <a class="app locked" href="/locked?app=${a.id}">
-      <div class="app-top">
-        <div class="app-ico ${a.cls}">${ic(a.icon)}</div>
-        <span class="pill warn lock">Locked</span>
-      </div>
-      <div><h3>${esc(a.name)}</h3><p>${esc(a.desc)}</p></div>
-      <ul class="perks">${(PERKS[a.id] || []).map((p) => `<li>${esc(p)}</li>`).join('')}</ul>
-      <div class="app-foot"><span class="note">${appsInfo.trial?.ended ? 'Your trial has ended' : 'Not in your plan yet'}</span><span class="open">Unlock ${ic('arrow')}</span></div>
-    </a>`;
-  const card = (a) => `
-    <a class="app" href="${a.href}">
-      <div class="app-top">
-        <div class="app-ico ${a.cls}">${ic(a.icon)}</div>
-        <span class="pill ${a.state[0]}">${esc(a.state[1])}</span>
-      </div>
-      <div><h3>${esc(a.name)}</h3><p>${esc(a.desc)}</p></div>
-      <div class="stats">${a.stats.map(([v, l]) => `<div class="stat"><b>${v == null ? '–' : num(v)}</b><span>${esc(l)}</span></div>`).join('')}</div>
-      <div class="app-foot"><span class="note">${esc(a.note || '')}</span><span class="open">Open ${ic('arrow')}</span></div>
-    </a>`;
+    <section class="ov-card ov-app">
+      <div class="ov-atop">${mark(a.mark)}<span class="ov-lock" title="Not in your plan">${LOCK}</span></div>
+      <h3>${esc(a.name)}</h3><p>${esc(a.desc)}</p>
+      <a class="ov-link" href="/locked?app=${a.id}">View plans ${ic('arrow')}</a>
+    </section>`;
+  const appCard = (a) => `
+    <section class="ov-card ov-app">
+      <div class="ov-atop">${mark(a.mark)}${pill(a.state)}</div>
+      <h3>${esc(a.name)}</h3><p>${esc(a.desc)}</p>
+      <a class="ov-link" href="${a.href}">Open app${OUT}</a>
+    </section>`;
+  const grid = (cards, n) => `<div class="ov-grid" style="--n:${n}">${cards.join('')}</div>`;
 
-  /** On a free trial: how long is left, or that it is over. */
-  function showTrial(t) {
-    const bar = $('#trial-bar');
-    bar.hidden = !t;
-    if (!t) return;
-    const c = String(appsInfo.upsell?.contact || '');
-    const digits = c.replace(/[\s()+.-]/g, '');
-    const href = /^\d{8,15}$/.test(digits) ? `https://wa.me/${digits}` : /^[^\s@]+@[^\s@]+$/.test(c) ? `mailto:${c}?subject=${encodeURIComponent('Continue Autopilot')}` : /^https?:\/\//i.test(c) ? c : '';
-    const end = new Date(t.endsAt).toLocaleDateString(undefined, { day: 'numeric', month: 'long' });
-    bar.innerHTML = `<p>${t.ended ? `<b>Your free trial ended on ${end}.</b> Automatic replies have stopped. Your rules and messages are saved.` : `<b>Free trial: ${t.daysLeft} day${t.daysLeft === 1 ? '' : 's'} left.</b> It ends on ${end}.`}</p>${href ? `<a class="btn${t.ended ? ' primary' : ''}" href="${esc(href)}" target="_blank" rel="noopener">Continue with a plan</a>` : ''}`;
+  /** A row of "Workspace activity": says how many there are, and opens the list. */
+  const opened = new Set(); // stays open across the refresh every minute
+  const activity = (id, icon, cls, title, none, rows) => `
+    <div class="ov-act"><span class="ov-dot ${cls}">${ic(icon)}</span><div><h3>${title}</h3>${rows.length
+      ? `<button type="button" class="ov-more" data-open="${id}" aria-expanded="${opened.has(id)}">${esc(none)} ${ic('right')}</button>` : `<p>${esc(none)}</p>`}</div></div>`;
+
+  const contact = () => String(appsInfo.upsell?.contact || '').trim();
+  /** The plan contact can be a phone number (opens WhatsApp), an email or a link. */
+  function contactHref(subject) {
+    const c = contact(), digits = c.replace(/[\s()+.-]/g, '');
+    return /^\d{8,15}$/.test(digits) ? `https://wa.me/${digits}` : /^[^\s@]+@[^\s@]+$/.test(c) ? `mailto:${c}?subject=${encodeURIComponent(subject)}` : /^https?:\/\//i.test(c) ? c : '';
   }
+  const day = (ms, month = 'short') => new Date(ms).toLocaleDateString('en-US', { month, day: 'numeric' });
 
-  // The signed-in person: Google photo, name and email when they used Google; nothing for a password session.
-  function showMe(u) {
-    const name = (u?.name || '').trim();
-    $('#me').hidden = !(u && (u.picture || name || u.email));
-    if ($('#me').hidden) return '';
-    const img = $('#me-photo');
-    $('#me-initial').textContent = '';
-    if (u.picture) {
-      img.src = u.picture;
-      img.hidden = false;
-      img.onerror = () => { img.hidden = true; $('#me-initial').textContent = (name || u.email || '?').charAt(0).toUpperCase(); };
-    } else {
-      img.hidden = true;
-      $('#me-initial').textContent = (name || u.email || '?').charAt(0).toUpperCase();
+  function showStatus(apps) {
+    const t = appsInfo.trial, box = $('#ov-status');
+    if (t) {
+      box.innerHTML = `${CLOCK}<span>${t.ended ? `Trial ended · ${day(t.endsAt)}` : `${t.daysLeft} day${t.daysLeft === 1 ? '' : 's'} left in trial · Ends ${day(t.endsAt)}`}</span><a class="ov-btn plain" href="#billing">View plans</a>`;
+      return;
     }
-    $('#me-name').textContent = name || u.email;
-    $('#me-email').textContent = name ? u.email || '' : '';
-    $('#me').title = u.email || '';
-    return name.split(/\s+/)[0];
+    const mine = apps.filter((a) => on(a.id)), ok = mine.filter((a) => a.state[0] === 'ok');
+    const all = ok.length === mine.length;
+    box.innerHTML = !mine.length ? '' : `<span class="ov-dot small ${all ? 'ok' : 'warn'}">${ic(all ? 'check' : 'alert')}</span><b>${all ? `All ${mine.length} apps active` : `${ok.length} of ${mine.length} apps active`}</b>`;
   }
+
+  function showBilling(apps) {
+    const t = appsInfo.trial, mine = apps.filter((a) => on(a.id)), locked = apps.filter((a) => !on(a.id));
+    const href = contactHref('Autopilot plan');
+    $('#ov-billing').innerHTML = `
+      <section class="ov-card ov-plan"><div>
+        <h2>${t ? 'Free trial' : 'Your plan'} ${pill(t?.ended ? ['bad', 'Ended'] : ['ok', 'Active'])}</h2>
+        <p>${t ? (t.ended ? `Your trial ended on ${day(t.endsAt, 'long')}. Automatic replies have stopped. Your rules and messages are saved.` : `${t.daysLeft} day${t.daysLeft === 1 ? '' : 's'} left. It ends on ${day(t.endsAt, 'long')}.`) : mine.length ? `Includes ${esc(mine.map((a) => a.name).join(', '))}.` : 'No apps are switched on yet.'}</p>
+        ${contact() ? `<p>To ${t ? 'continue with a plan' : 'change your plan'}, contact us${href ? '.' : `: <b>${esc(contact())}</b>`}</p>` : ''}</div>
+        ${href ? `<a class="ov-btn solid" href="${esc(href)}" target="_blank" rel="noopener">Contact us</a>` : ''}
+      </section>
+      ${locked.length ? `<div class="ov-sec"><h2>Apps you can add</h2></div>${grid(locked.map(lockedCard), 3)}` : ''}`;
+  }
+
+  // The signed-in person: Google photo, or the first letter of their name.
+  let person = null;
+  function showMe(u) {
+    person = u || null;
+    const letter = (u?.name || u?.email || shellName || 'A').trim().charAt(0).toUpperCase();
+    const img = $('#me-photo');
+    $('#me-initial').textContent = u?.picture ? '' : letter;
+    img.hidden = !u?.picture;
+    if (u?.picture && img.getAttribute('src') !== u.picture) {
+      img.src = u.picture;
+      img.onerror = () => { img.hidden = true; $('#me-initial').textContent = letter; };
+    }
+    $('#me').title = u?.email || 'Account';
+  }
+  let shellName = ''; // the connected Instagram username, when the login itself has no name
+  $('#me').onclick = (e) => popover(e.currentTarget, [
+    ...(person?.email || person?.name ? [{ cap: person.email || person.name }] : []),
+    ...(appsInfo.team ? [{ label: appsInfo.waiting ? `Team (${appsInfo.waiting} to approve)` : 'Team', icon: 'users', onClick: () => location.assign('/team') }] : []),
+    ...(appsInfo.clients ? [{ label: 'Clients', icon: 'grid', onClick: () => location.assign('/clients') }] : []),
+    { label: 'Sign out', icon: 'logout', onClick: signOut },
+  ]);
+  $('#help').onclick = () => window.open(contactHref('Help with Autopilot'), '_blank', 'noopener');
+
+  /** No scheduler in this workspace yet: this month's calendar, and how to start planning on it. */
+  function lockedCalendar() {
+    const d = new Date(), y = d.getFullYear(), m = d.getMonth();
+    const lead = (new Date(y, m, 1).getDay() + 6) % 7, days = new Date(y, m + 1, 0).getDate();
+    const cells = Array.from({ length: Math.ceil((lead + days) / 7) * 7 }, (_, i) => i - lead + 1);
+    const plan = appsInfo.member ? '' : '<a class="ov-btn solid" href="#billing">View plans</a>';
+    $('#cal-sub').textContent = '';
+    $('#calendar').innerHTML = `
+      <section class="ov-card ov-cal">
+        <div class="ov-calhead"><span class="ov-dot cal">${ic('calendar')}</span><div><h3>Plan your posts on this calendar</h3><p>${appsInfo.member ? 'Ask the owner of this workspace for access to a scheduler.' : 'Scheduling needs a scheduler app, which is not in your plan yet. Add one and your posts show up here.'}</p></div>${plan}</div>
+        <h2>${d.toLocaleDateString('en-US', { month: 'long', year: 'numeric' })}</h2>
+        <div class="ov-days">${['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'].map((x) => `<b>${x}</b>`).join('')}${cells.map((n) => `<span class="${n === d.getDate() ? 'now' : ''}">${n > 0 && n <= days ? n : ''}</span>`).join('')}</div>
+      </section>`;
+  }
+
+  // ---------- views ----------
+  const VIEWS = { '': 'overview', apps: 'apps', billing: 'billing', calendar: 'calendar', tools: 'tools', reminders: 'tools' };
+  const canView = { overview: () => true, apps: () => true, billing: () => !!appsInfo.managed, calendar: () => true, tools: () => !ownerOnly };
+  function showView() {
+    const name = location.hash.slice(1).split('/')[0];
+    const v = VIEWS[name] && canView[VIEWS[name]]() ? VIEWS[name] : 'overview';
+    document.querySelectorAll('[data-view]').forEach((el) => (el.hidden = el.dataset.view !== v));
+    document.querySelectorAll('[data-nav]').forEach((a) => (a.dataset.nav === v ? a.setAttribute('aria-current', 'page') : a.removeAttribute('aria-current')));
+    if (name === 'reminders' && v === 'tools') $('#reminders').scrollIntoView(); else scrollTo(0, 0);
+    return v;
+  }
+  addEventListener('hashchange', () => { if (!$('#hub').hidden && showView() === 'calendar') loadCalendar(); });
+  $('#ov-body').addEventListener('click', (e) => {
+    const b = e.target.closest('[data-open]');
+    if (!b) return;
+    const id = b.dataset.open, open = !opened.has(id);
+    opened.clear();
+    if (open) opened.add(id);
+    document.querySelectorAll('[data-open]').forEach((x) => x.setAttribute('aria-expanded', String(opened.has(x.dataset.open))));
+    document.querySelectorAll('[data-list]').forEach((x) => (x.hidden = !opened.has(x.dataset.list)));
+  });
 
   async function render() {
     const hr = new Date().getHours();
-    const first = showMe((await safe(get('/api/session')))?.user);
-    $('#hello').textContent = `${hr < 12 ? 'Good morning' : hr < 18 ? 'Good afternoon' : 'Good evening'}${first ? `, ${first}` : ''} 👋`;
+    const user = (await safe(get('/api/session')))?.user;
+    $('#hello').textContent = hr < 12 ? 'Good morning' : hr < 17 ? 'Good afternoon' : 'Good evening';
     const tz = -new Date().getTimezoneOffset();
     const when = (id, p) => (on(id) ? safe(get(p)) : Promise.resolve(null));
     const [shell, ov, igPosts, liPosts, liAcc, liStatus, wa, fbState, fbPosts, rdState, rdPosts] = await Promise.all([
@@ -504,54 +583,55 @@
     const rdSched = pick(rdPosts, 'scheduled', 'publishing'), rdFailed = pick(rdPosts, 'failed'), rdWaiting = pick(rdPosts, 'ready');
     const count = (list, part) => (list ? part.length : null);
     const acct = igConnected ? `@${shell.account.username}` : '';
+    shellName = shell?.account?.username || '';
+    showMe(user);
+    // Posts that do not go out yet: drafts, and posts still waiting for approval.
+    const drafts = (list) => count(list, pick(list, 'draft', 'review'));
+    const off = appsInfo.member ? 'Not connected yet' : null;
 
+    const waRules = wa?.rulesOn || 0;
+    const may = (k) => !appsInfo.member || appsInfo.member.perms[k];
     const apps = [
       {
-        id: 'dm', name: 'Instagram DM Automation', cls: 'dm', icon: 'chat', href: '/dm/',
-        desc: 'Auto-replies, comment-to-DM, flows and your inbox.',
+        id: 'dm', mark: 'instagram', name: 'Instagram DM Automation', href: '/dm/', sub: acct || off || 'No account connected', desc: 'Automate replies to DMs and comments.',
         state: !igConnected ? ['warn', 'Not connected'] : shell.automationEnabled ? ['ok', 'Active'] : ['warn', 'Paused'],
-        stats: [[ov?.received?.value, 'DMs (7 days)'], [shell?.badge, 'Awaiting reply'], [ov ? rulesOn : null, 'Rules on']],
-        note: acct || 'Connect your Instagram account to start',
+        stats: [[ov?.received?.value, 'DMs (7 days)'], [shell?.badge, 'Awaiting reply'], [ov ? rulesOn : null, 'Active rules']],
+        tip: !igConnected && !appsInfo.member ? ['Connect your Instagram', 'Link your account to start replying automatically.', 'Connect', '/dm/#overview']
+          : !may('automations') ? ['Your Instagram inbox', 'Read messages and see how replies are doing.', 'Open', '/dm/']
+          : igConnected && !shell.automationEnabled ? ['Automations are paused', 'Nobody gets automatic replies until you resume.', 'Resume', '/dm/#settings']
+          : ov && !rulesOn ? ['Set up your first auto-reply', 'Automatically reply to Instagram comments or DMs.', 'Create rule', '/dm/#rules/new', 'plus']
+          : ['Add another auto-reply', 'Automatically reply to Instagram comments or DMs.', 'Create rule', '/dm/#rules/new', 'plus'],
       },
       {
-        id: 'scheduler', name: 'Instagram Scheduler', cls: 'sched', icon: 'calendar', href: '/scheduler/',
-        desc: 'Plan photos, carousels, reels and stories on a calendar.',
-        state: !igConnected ? ['warn', 'Not connected'] : igFailed.length ? ['bad', `${igFailed.length} failed`] : ['ok', 'Ready'],
-        stats: [[igPosts ? igSched.length : null, 'Scheduled'], [igPosts ? igPublished.length : null, 'Published'], [igPosts ? igFailed.length : null, 'Failed']],
-        note: nextIg ? `Next: ${relDay(nextIg.scheduled_at)}` : 'Nothing scheduled yet',
-      },
-      {
-        id: 'linkedin', name: 'LinkedIn Scheduler', cls: 'li', icon: 'linkedin', href: '/linkedin/',
-        desc: 'Text, image, video and poll posts for profiles and pages.',
-        state: liStatus && !liStatus.linkedinReady ? ['warn', 'Needs setup'] : liAcc && !liLive.length ? ['warn', 'No account'] : liFailed.length ? ['bad', `${liFailed.length} failed`] : liPosts ? ['ok', 'Ready'] : ['', 'Unavailable'],
-        stats: [[liPosts ? liSched.length : null, 'Scheduled'], [liPosts ? liDrafts.length : null, 'Drafts'], [liAcc ? liLive.length : null, 'Accounts']],
-        note: nextLi ? `Next: ${relDay(nextLi.when_at)}` : 'Nothing scheduled yet',
-      },
-      {
-        id: 'whatsapp', name: 'WhatsApp Automation', cls: 'wa', icon: 'whatsapp', href: '/whatsapp/',
-        name: 'WhatsApp Automation', cls: 'wa', icon: 'whatsapp', href: '/whatsapp/',
-        desc: 'Auto-replies, template broadcasts and a shared inbox.',
+        id: 'whatsapp', mark: 'whatsapp', name: 'WhatsApp Automation', href: '/whatsapp/', sub: wa?.display?.phone || 'WhatsApp Business', desc: 'Automate replies and broadcasts.',
         state: !wa ? ['', 'Unavailable'] : !wa.configured ? ['warn', 'Not connected'] : wa.failed24h ? ['bad', `${wa.failed24h} failed`] : wa.automation ? ['ok', 'Active'] : ['warn', 'Paused'],
-        stats: [[wa?.received7d, 'Messages (7 days)'], [wa?.awaiting, 'Awaiting reply'], [wa?.rulesOn, 'Rules on']],
-        note: wa?.display?.phone || (wa?.nextBroadcast ? `Broadcast: ${relDay(wa.nextBroadcast.scheduled_at)}` : 'Connect your WhatsApp number to start'),
+        stats: [[wa?.received7d, 'Messages (7 days)'], [wa?.awaiting, 'Awaiting reply'], [wa?.rulesOn, 'Active rules']],
+        tip: wa && !wa.configured ? ['Connect your WhatsApp', 'Add your business number to start replying.', 'Connect', '/whatsapp/#settings']
+          : wa && !wa.automation ? ['Automations are paused', 'Nobody gets automatic replies until you resume.', 'Resume', '/whatsapp/#settings']
+          : !waRules ? ['Create a welcome message', 'Greet new WhatsApp contacts automatically.', 'Create rule', '/whatsapp/#rules/new', 'plus']
+          : ['Add another auto-reply', 'Answer common WhatsApp questions automatically.', 'Create rule', '/whatsapp/#rules/new', 'plus'],
       },
       {
-        id: 'facebook', name: 'Facebook Scheduler', cls: 'fb', icon: 'facebook', href: '/facebook/',
-        desc: 'Text, photos, videos and links for your Facebook Pages.',
-        state: !fbState ? ['', 'Unavailable'] : !fbState.accounts.length ? ['warn', 'Not connected'] : fbFailed.length ? ['bad', `${fbFailed.length} failed`] : ['ok', 'Ready'],
-        stats: [[count(fbPosts, fbSched), 'Scheduled'], [count(fbPosts, pick(fbPosts, 'published')), 'Published'], [fbState?.accounts.length, 'Pages']],
-        note: fbSched[0] ? `Next: ${relDay(fbSched[0].scheduled_at)}` : fbState && !fbState.accounts.length ? 'Connect a Facebook Page to start' : 'Nothing scheduled yet',
+        id: 'scheduler', mark: 'instagram', name: 'Instagram Scheduler', href: '/scheduler/', create: `/scheduler/#posts/new/${localInput(now).slice(0, 10)}`, desc: 'Plan posts, reels and stories.',
+        state: !igConnected ? ['warn', 'Not connected'] : igFailed.length ? ['bad', `${igFailed.length} failed`] : ['ok', 'Active'],
+        stats: [[count(igPosts, igSched), 'Scheduled'], [drafts(igPosts), 'Drafts']],
       },
       {
-        id: 'reddit', name: 'Reddit Scheduler', cls: 'rd', icon: 'reddit', href: '/reddit/',
-        desc: 'Plan posts for communities and send them on time.',
-        state: !rdState ? ['', 'Unavailable'] : rdFailed.length ? ['bad', `${rdFailed.length} failed`] : rdWaiting.length ? ['warn', `${rdWaiting.length} ready to post`] : ['ok', rdState.automatic ? 'Automatic' : 'Reminders'],
-        stats: [[count(rdPosts, rdSched), 'Scheduled'], [count(rdPosts, rdWaiting), 'Ready to post'], [count(rdPosts, pick(rdPosts, 'published')), 'Published']],
-        note: rdSched[0] ? `Next: ${relDay(rdSched[0].scheduled_at)}` : 'Nothing scheduled yet',
+        id: 'linkedin', mark: 'linkedin', name: 'LinkedIn Scheduler', href: '/linkedin/', create: '/linkedin/', desc: 'Schedule profile and page posts.',
+        state: liStatus && !liStatus.linkedinReady ? ['warn', 'Needs setup'] : liAcc && !liLive.length ? ['warn', 'Not connected'] : liFailed.length ? ['bad', `${liFailed.length} failed`] : liPosts ? ['ok', 'Active'] : ['', 'Unavailable'],
+        stats: [[count(liPosts, liSched), 'Scheduled'], [drafts(liPosts), 'Drafts']],
+      },
+      {
+        id: 'facebook', mark: 'facebook', name: 'Facebook Scheduler', href: '/facebook/', create: '/facebook/#new', desc: 'Plan posts for your Pages.',
+        state: !fbState ? ['', 'Unavailable'] : !fbState.accounts.length ? ['warn', 'Not connected'] : fbFailed.length ? ['bad', `${fbFailed.length} failed`] : ['ok', 'Active'],
+        stats: [[count(fbPosts, fbSched), 'Scheduled'], [drafts(fbPosts), 'Drafts']],
+      },
+      {
+        id: 'reddit', mark: 'reddit', name: 'Reddit Scheduler', href: '/reddit/', create: '/reddit/#new', desc: 'Plan posts by community.',
+        state: !rdState ? ['', 'Unavailable'] : rdFailed.length ? ['bad', `${rdFailed.length} failed`] : rdWaiting.length ? ['warn', `${rdWaiting.length} to post`] : ['ok', 'Active'],
+        stats: [[count(rdPosts, rdSched), 'Scheduled'], [drafts(rdPosts), 'Drafts']],
       },
     ];
-    // Apps in the plan first, locked upgrades after them.
-    $('#apps').innerHTML = [...apps.filter((a) => on(a.id)).map(card), ...apps.filter((a) => !on(a.id) && !appsInfo.member).map(lockedCard)].join('') || '<div class="panel empty">You do not have access to anything yet. Ask the owner of this workspace.</div>';
 
     // Needs attention: the same things each app warns about, gathered in one place.
     const att = [];
@@ -574,9 +654,7 @@
     if (liDrafts.some((p) => p.ai)) att.push(['warn', 'AI drafts are waiting for your approval', 'Review them in Auto content.', '/linkedin/auto.html']);
     // A team member cannot fix connections or settings, so they only see what they can act on.
     if (appsInfo.member) att.splice(0, att.length, ...att.filter(([, , , href]) => /queue|#ready|#posts/.test(href)));
-    $('#attention').innerHTML = att.length
-      ? att.map(([lvl, t, d, href]) => `<a class="row" href="${href}"><span class="dot ${lvl}">${ic('alert')}</span><span class="txt"><b>${esc(t)}</b><span>${esc(d || '')}</span></span>${ic('arrow')}</a>`).join('')
-      : '<div class="empty ok">All good. Nothing needs your attention.</div>';
+    const attRows = att.map(([lvl, t, d, href]) => `<a class="row" href="${href}"><span class="dot ${lvl}">${ic('alert')}</span><span class="txt"><b>${esc(t)}</b><span>${esc(d || '')}</span></span>${ic('arrow')}</a>`);
 
     window.dispatchEvent(new Event('hub:render'));
 
@@ -585,11 +663,28 @@
       ...igSched.map((p) => ({ at: p.scheduled_at, cls: 'sched', icon: 'calendar', title: clip(p.caption, 70) || 'No caption', sub: `Instagram · ${String(p.type || '').toLowerCase()}`, href: '/scheduler/#posts' })),
       ...liSched.map((p) => ({ at: p.when_at, cls: 'li', icon: 'linkedin', title: clip(p.text, 70), sub: `LinkedIn · ${p.account_name || 'account'}`, href: '/linkedin/queue.html' })),
       ...[...fbSched, ...rdSched].map((p) => ({ at: p.scheduled_at, cls: p.platform === 'facebook' ? 'fb' : 'rd', icon: p.platform, title: clip(p.title || p.text || p.link, 70) || 'No text', sub: `${p.platform === 'facebook' ? 'Facebook' : 'Reddit'} · ${p.target}`, href: `/${p.platform}/#queue` })),
-    ].sort((a, b) => a.at - b.at).slice(0, 6);
-    $('#upcoming').innerHTML = up.length
-      ? up.map((u) => `<a class="row" href="${u.href}"><span class="dot ${u.cls}">${ic(u.icon)}</span><span class="txt"><b>${esc(u.title)}</b><span>${esc(u.sub)}</span></span><span class="when">${esc(relDay(u.at))}</span></a>`).join('')
-      : '<div class="empty">Nothing scheduled. Open a scheduler to plan your next post.</div>';
+    ].sort((a, b) => a.at - b.at);
+    const upRows = up.slice(0, 6).map((u) => `<a class="row" href="${u.href}"><span class="dot ${u.cls}">${ic(u.icon)}</span><span class="txt"><b>${esc(u.title)}</b><span>${esc(u.sub)}</span></span><span class="when">${esc(relDay(u.at))}</span></a>`);
+
+    // The page: automation apps on top, then what is going on, then schedulers, then what can still be added.
+    const mine = apps.filter((a) => on(a.id)), big = mine.filter((a) => a.tip), sched = mine.filter((a) => !a.tip);
+    const order = ['dm', 'scheduler', 'linkedin', 'whatsapp', 'facebook', 'reddit'];
+    const locked = appsInfo.member ? [] : order.map((id) => apps.find((a) => a.id === id)).filter((a) => !on(a.id));
+    const worst = att.some(([lvl]) => lvl === 'bad') ? 'bad' : 'warn';
+    const act = `<section class="ov-card ov-activity"><h2>Workspace activity</h2>
+      ${activity('att', att.length ? 'alert' : 'check', att.length ? worst : 'ok', 'Needs attention', att.length ? `${att.length} thing${att.length === 1 ? '' : 's'} to look at` : 'You’re all caught up.', attRows)}
+      ${activity('up', 'calendar', 'cal', 'Upcoming posts', up.length ? `${up.length} scheduled` : 'No posts scheduled.', upRows)}</section>`;
+    const lists = [['att', attRows], ['up', upRows]].filter(([, rows]) => rows.length).map(([id, rows]) => `<section class="ov-card ov-list" data-list="${id}" ${opened.has(id) ? '' : 'hidden'}><div class="list">${rows.join('')}</div></section>`).join('');
+    const html = `
+      <div class="ov-lead n${big.length}">${big.map(feature).join('')}${act}</div>${lists}
+      ${sched.length ? `<div class="ov-sec"><h2>Post scheduling</h2><a class="ov-link" href="#calendar">${ic('calendar')}View calendar ${ic('arrow')}</a></div>${grid(sched.map(schedCard), Math.max(4, sched.length))}` : ''}
+      ${locked.length ? `<div class="ov-sec"><h2>Explore more apps</h2><span>${LOCK}${appsInfo.trial?.ended ? 'Your trial has ended' : 'Requires a plan upgrade'}</span></div>${grid(locked.map(lockedCard), locked.length > 5 ? 3 : Math.max(4, locked.length))}` : ''}`;
+    if (html !== drawn) $('#ov-body').innerHTML = drawn = html; // unchanged: keep focus and scroll as they are
+    $('#ov-apps').innerHTML = apps.filter((a) => on(a.id) || !appsInfo.member).map((a) => (on(a.id) ? appCard(a) : lockedCard(a))).join('') || '<p>You do not have access to anything yet. Ask the owner of this workspace.</p>';
+    showStatus(apps);
+    if (appsInfo.managed) showBilling(apps);
   }
+  let drawn = '';
 
   // ---------- LeadFinder connection ----------
   function paintLf(v) {
@@ -693,26 +788,25 @@
     const next = new URLSearchParams(location.search).get('next');
     if (next && /^\/(dm|scheduler|linkedin|whatsapp|facebook|reddit|locked|clients|team)[\w./?=&#-]*$/.test(next)) return location.replace(next);
     appsInfo = (await safe(get('/api/apps'))) || appsInfo;
-    $('#clients-link').hidden = !appsInfo.clients;
-    $('#team-link').hidden = !appsInfo.team;
-    $('#team-link').textContent = appsInfo.waiting ? `Team (${appsInfo.waiting})` : 'Team';
     // Reminders, Telegram, LeadFinder and n8n are the owner's tools: clients and people on a trial never see them.
     ownerOnly = !!(appsInfo.managed || appsInfo.member);
     $('#reminders').hidden = $('#lf').hidden = ownerOnly;
-    showTrial(appsInfo.trial);
+    $('[data-nav=billing]').hidden = !appsInfo.managed;
+    $('[data-nav=tools]').hidden = ownerOnly;
+    $('#help').hidden = !(appsInfo.managed && contactHref(''));
     if (next && /^\/(dm|scheduler|linkedin|whatsapp|facebook|reddit)\/[\w./?=&#-]*$/.test(next)) return location.replace(next);
     $('#login').hidden = true;
     $('#hub').hidden = false;
     // The calendar shows only the schedulers this workspace has; it is loaded once that is known.
     const plats = [on('scheduler') && 'instagram', on('linkedin') && 'linkedin', on('facebook') && 'facebook', on('reddit') && 'reddit'].filter(Boolean);
-    $('#cal-home').hidden = !plats.length;
     if (plats.length === 1) $('#cal-sub').textContent = `Your ${{ instagram: 'Instagram', linkedin: 'LinkedIn', facebook: 'Facebook', reddit: 'Reddit' }[plats[0]]} posts`;
     $('#studio').hidden = !on('linkedin') || !!appsInfo.member;
     if (plats.length && !calViews.posts) {
       window.CALHOST.calendar.platforms = plats;
       await new Promise((res) => { const s = document.createElement('script'); s.src = '/calendar.js'; s.onload = s.onerror = res; document.body.appendChild(s); });
     }
-    await Promise.all([render(), loadCalendar(), on('linkedin') && !appsInfo.member ? renderStudio() : null, loadLf()]);
+    const view = showView();
+    await Promise.all([render(), view === 'calendar' ? loadCalendar() : null, on('linkedin') && !appsInfo.member ? renderStudio() : null, loadLf()]);
   }
   setInterval(() => { if (!$('#hub').hidden && document.visibilityState === 'visible') render(); }, 60000);
   start();

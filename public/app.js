@@ -797,6 +797,7 @@
       </section>`;
 
     $('#new-rule').onclick = () => ruleForm(null, media);
+    if (location.hash === '#rules/new') { history.replaceState(null, '', '#rules'); ruleForm(null, media); } // "Create rule" on the home page
     $$('[data-menu]').forEach((b) => (b.onclick = () => {
       const r = rules.find((x) => x.id == b.dataset.menu);
       popover(b, [

@@ -8,10 +8,11 @@
   <title>Autopilot</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;650;700&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="/home.css">
   <link rel="stylesheet" href="/calendar.css">
   <link rel="stylesheet" href="/apps.css">
+  <link rel="stylesheet" href="/overview.css">
 </head>
 <body>
   <svg width="0" height="0" style="position:absolute" aria-hidden="true" focusable="false">
@@ -42,20 +43,35 @@
     </form>
   </div>
 
-  <div id="hub" class="hub" hidden>
-    <header class="top">
-      <div class="brand"><span class="logo" data-logo></span>Autopilot</div>
-      <div class="top-acts"><span class="me" id="me" hidden><img id="me-photo" alt="" referrerpolicy="no-referrer" hidden><span class="me-initial" id="me-initial"></span><span class="me-text"><b id="me-name"></b><span id="me-email"></span></span></span><a class="btn ghost" id="team-link" href="/team" hidden>Team</a><a class="btn ghost" id="clients-link" href="/clients" hidden>Clients</a><button class="btn ghost" id="signout" type="button">Sign out</button></div>
-    </header>
+  <div id="hub" class="ov" hidden>
+    <header class="ov-top"><div class="ov-in">
+      <a class="ov-brand" href="#"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14 1 3.6 13.4h6.2L8.4 23 20 10h-7.2z"/></svg>Autopilot</a>
+      <nav class="ov-nav" aria-label="Main"><a href="#" data-nav="overview">Overview</a><a href="#apps" data-nav="apps">Apps</a><a href="#calendar" data-nav="calendar">Calendar</a><a href="#billing" data-nav="billing" hidden>Billing</a><a href="#tools" data-nav="tools" hidden>Tools</a></nav>
+      <div class="top-acts">
+        <button class="ov-ico" id="help" type="button" title="Help" aria-label="Help" hidden><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="M9.2 9.2a2.9 2.9 0 0 1 5.6 1c0 1.9-2.8 2.4-2.8 4M12 17.4v.01"/></svg></button>
+        <span class="ov-sep"></span>
+        <button class="ov-me" id="me" type="button" aria-haspopup="menu" aria-label="Account"><span class="ov-av"><img id="me-photo" alt="" referrerpolicy="no-referrer" hidden><span id="me-initial"></span></span><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></button>
+      </div>
+    </div></header>
 
-    <section class="hello">
-      <h1 id="hello">Welcome back</h1>
-      <p class="muted">Pick an app to work in. Everything below updates live from each one.</p>
+    <main class="ov-in ov-main">
+      <div data-view="overview">
+        <div class="ov-hello"><h1 id="hello">Welcome back</h1><div class="ov-status" id="ov-status"></div></div>
+        <div id="ov-body"><div class="skeleton" style="height:320px"></div></div>
+      </div>
+      <div data-view="apps" hidden>
+        <div class="ov-hello"><h1>Apps</h1></div>
+        <div class="ov-grid" id="ov-apps" style="--n:3"></div>
+      </div>
+      <div data-view="billing" hidden>
+        <div class="ov-hello"><h1>Billing</h1></div>
+        <div id="ov-billing"></div>
+      </div>
+      <div data-view="calendar" hidden>
+    <section class="cal-home" id="cal-home" aria-labelledby="cal-home-title">
+      <div class="sec-head"><h2 id="cal-home-title">Content calendar</h2><span class="muted small" id="cal-sub">All your posts together</span></div>
+      <div id="calendar"><div class="skeleton" style="height:420px"></div></div>
     </section>
-
-    <div class="panel trial-bar" id="trial-bar" hidden></div>
-    <section class="apps" id="apps" aria-label="Apps"></section>
-
     <section class="studio panel" id="studio" aria-labelledby="studio-title">
       <div class="studio-head">
         <div class="studio-title">
@@ -67,23 +83,9 @@
       </div>
       <div id="studio-body"><div class="skeleton"></div></div>
     </section>
-
-    <section class="cal-home" id="cal-home" aria-labelledby="cal-home-title">
-      <div class="sec-head"><h2 id="cal-home-title">Content calendar</h2><span class="muted small" id="cal-sub">All your posts together</span></div>
-      <div id="calendar"><div class="skeleton" style="height:420px"></div></div>
-    </section>
-
-    <section class="pair">
-      <div class="panel">
-        <div class="panel-head"><h2>Needs attention</h2></div>
-        <div id="attention" class="list"><div class="skeleton"></div></div>
       </div>
-      <div class="panel">
-        <div class="panel-head"><h2>Coming up</h2><span class="muted small">Next scheduled posts on all platforms</span></div>
-        <div id="upcoming" class="list"><div class="skeleton"></div></div>
-      </div>
-    </section>
-
+      <div data-view="tools" hidden>
+        <div class="ov-hello"><h1>Tools</h1></div>
     <section class="panel rem" id="reminders" hidden aria-labelledby="rem-title">
       <div class="panel-head"><h2 id="rem-title">Reminders</h2><span class="lf-state" id="rem-state"></span></div>
       <p class="muted small">Sent to your Telegram when they are due. Failed posts and expiring connections are sent there too.</p>
@@ -108,7 +110,6 @@
         </form>
       </div>
     </section>
-
     <section class="panel lf" id="lf" hidden aria-labelledby="lf-title">
       <div class="panel-head"><h2 id="lf-title">Send leads to LeadFinder</h2><span class="lf-state" id="lf-state"></span></div>
       <p class="muted small">Everyone who messages you on Instagram or WhatsApp becomes a lead in LeadFinder, where you can score them, track the stage and find their email. Emails and phone numbers people type in chat are saved too.</p>
@@ -141,6 +142,8 @@
         </form>
       </div>
     </section>
+      </div>
+    </main>
   </div>
 
   <div id="toast" class="toast" hidden></div>
