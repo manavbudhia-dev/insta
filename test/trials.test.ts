@@ -30,7 +30,7 @@ const env = (url: string, extra: Record<string, string>) => ({
   GRAPH_BASE: 'http://127.0.0.1:1', RESEND_API_KEY: 're_test', MAIL_FROM: 'Autopilot <a@zealcoder.in>', RESEND_BASE: 'http://127.0.0.1:34853', SIGNIN_ALERTS: 'false', TRIAL_TICK_MS: '200', ...extra,
 });
 const mainEnv = env(MAIN, { DATA_DIR: mainDir, CLIENTS_FILE: clientsFile, ALERT_EMAIL: 'owner@zealcoder.in', TRIAL_MAX_ACTIVE: '3', EMAIL_DNS_CHECK: '0' });
-const clientEnv = env(CLIENT, { DATA_DIR: clientDir, CONTROL_SECRET: SECRET, ALERT_EMAIL: 'baker@example.com', TRIAL_LENGTH_DAYS: '14', TRIAL_APPS: 'dm', TRIAL_CONTACT: 'hello@zealcoder.in' });
+const clientEnv = env(CLIENT, { DATA_DIR: clientDir, CONTROL_SECRET: SECRET, CLIENT_NAME: 'oldbakery', ALERT_EMAIL: 'baker@example.com', TRIAL_LENGTH_DAYS: '14', TRIAL_APPS: 'dm', TRIAL_CONTACT: 'hello@zealcoder.in' });
 const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
 async function until(ok: () => unknown, what: string) {
   for (let i = 0; i < 100; i++) { if (await ok()) return; await wait(100); }
@@ -325,4 +325,48 @@ test('account: details, deleting with a week to change your mind, then purged', 
   assert.equal(m.prepare("SELECT 1 FROM trial_requests WHERE client = 'gone-shop'").get(), undefined);
   m.close();
   assert.ok(mails.some((x) => x.to[0] === 'old@example.com' && /has been deleted/.test(x.subject)));
+});
+
+test('one person with their own account and a place on the team moves between both', async () => {
+  // An earlier test listed a second name for this same instance.
+  fs.writeFileSync(clientsFile, JSON.stringify([{ name: 'oldbakery', url: CLIENT, internal: CLIENT, ig: 'oldbakery', secret: SECRET }]));
+  const m = new Database(path.join(mainDir, 'app.db'));
+  m.prepare("INSERT INTO trial_requests (name, email, email_key, email_ok, ig, status, client, created_at) VALUES ('Baker', 'baker@example.com', ?, 1, 'oldbakery', 'customer', 'oldbakery', 1)").run(emailKey('baker@example.com'));
+  const W = (base: string, c: string) => call(base, c, 'GET', '/api/workspaces');
+  assert.deepEqual((await W(CLIENT, cc)).json.list, [], 'not on the team yet');
+  const add = await call(MAIN, mc, 'POST', '/api/team', { name: 'Baker', email: 'baker@example.com', perms: { instagram: 1 } });
+  await until(async () => (await W(CLIENT, cc)).json.list.length === 2, 'the instance hears about it');
+
+  // Their account -> team.
+  const open = async (base: string, c: string) => { const r = await call(base, c, 'POST', '/api/workspaces/open', {}); assert.equal(r.status, 200, JSON.stringify(r.json)); return r.json.url as string; };
+  const sid = (r: Response) => r.headers.getSetCookie().find((x) => /sid=./.test(x))?.split(';')[0];
+  const url = await open(CLIENT, cc);
+  assert.ok(url.startsWith(`${MAIN}/auth/workspace?t=oldbakery.`), url);
+  const door = (u: string) => fetch(u, { redirect: 'manual' });
+  assert.equal(sid(await door(url.replace(/.$/, (x) => (x === '0' ? '1' : '0')))), undefined, 'a changed ticket is worth nothing');
+  const team = sid(await door(url))!;
+  assert.equal((await call(MAIN, team, 'GET', '/api/apps')).json.member.name, 'Baker');
+  assert.equal((await call(MAIN, team, 'GET', '/api/settings')).status, 403, 'as a member, never as the owner');
+  assert.equal(sid(await door(url)), undefined, 'works once');
+
+  // Team -> their account.
+  assert.deepEqual((await W(MAIN, team)).json.list.map((x: any) => [x.role, x.current]), [['Team member', true], ['Your account', false]]);
+  const back = await open(MAIN, team);
+  assert.ok(back.startsWith(`${CLIENT}/auth/trial?t=`));
+  assert.equal((await call(CLIENT, sid(await door(back))!, 'GET', '/api/profile')).status, 200);
+
+  // An invite link the owner can also see does not prove the address, so it does not open their private account.
+  const token = add.json.invite.link.split('#join=')[1];
+  const joined = await call(MAIN, '', 'POST', '/api/team/join', { token: (await call(MAIN, mc, 'POST', `/api/team/${add.json.members.find((x: any) => x.email === 'baker@example.com').id}/link`, {})).json.invite.link.split('#join=')[1] });
+  assert.ok(token);
+  const guest = sid(joined.res)!;
+  assert.deepEqual((await W(MAIN, guest)).json, { list: [], signIn: '/register' });
+  assert.equal((await call(MAIN, guest, 'POST', '/api/workspaces/open', {})).status, 404);
+
+  // Taken off the team: the way in closes, also for a ticket already made.
+  const late = await open(CLIENT, cc);
+  await call(MAIN, mc, 'DELETE', `/api/team/${add.json.members.find((x: any) => x.email === 'baker@example.com').id}`);
+  assert.equal(sid(await door(late)), undefined);
+  await until(async () => (await W(CLIENT, cc)).json.list.length === 0, 'and the menu entry goes');
+  m.close();
 });

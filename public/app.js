@@ -299,6 +299,7 @@
     else { $('#acct').onclick = (e) => accountMenu(e.currentTarget); $('#bell').onclick = run(showAlerts); }
     $('#me').onclick = (e) => popover(e.currentTarget, [
       ...(MEMBER ? [] : [{ icon: 'settings', label: 'Settings', onClick: () => (location.hash = '#settings') }]),
+      ...(places.length > 1 ? places.filter((p) => !p.current).map((p) => ({ icon: 'users', label: `Switch to ${p.name}`, onClick: run(async () => location.assign((await api('/workspaces/open', { method: 'POST', body: {} })).url)) })) : []),
       { icon: 'info', label: 'How-to guide', onClick: () => location.assign('/#guide') }, '-',
       { icon: 'logout', label: 'Sign out', onClick: signOut },
     ]);
@@ -439,12 +440,14 @@
   document.addEventListener('visibilitychange', () => { if (visible() && !$('#app').hidden) refreshChrome(); });
 
   let MEMBER = null; // a team member's name and permissions
+  let places = []; // this person's accounts: their own, and the team they are on
   let CLIENT = false; // a client's (or trial) workspace: no owner tooling, no Meta app or server setup
   async function start() {
     const s = await fetch('/api/session').then((r) => r.json());
     if (!s.loggedIn) return showLogin();
     const info = await api('/apps').catch(() => null);
     CLIENT = !!info?.managed;
+    places = (await api('/workspaces').catch(() => null))?.list || [];
     MEMBER = info?.member || null;
     if (MEMBER) {
       // A team member sees only the pages they may use.

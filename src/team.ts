@@ -16,6 +16,7 @@ import './linkedin/config.js'; // before its database: it looks at whether one e
 import linkedinDb from './linkedin/db.js';
 import './social/store.js'; // creates social_posts
 import { mailConfigured, notifyOwner, sendMail } from './mail.js';
+import { syncTeams } from './workspaces.js';
 
 export const POST_APPS = ['instagram', 'facebook', 'linkedin', 'reddit'] as const;
 export type PostApp = (typeof POST_APPS)[number];
@@ -33,11 +34,13 @@ CREATE TABLE IF NOT EXISTS team_members (
   active INTEGER NOT NULL DEFAULT 1,
   token_hash TEXT,                        -- the invite or sign-in link; only its hash is kept
   token_until INTEGER NOT NULL DEFAULT 0,
+  token_private INTEGER NOT NULL DEFAULT 0, -- only the member was sent this link, so using it proves the address
   mailed_at INTEGER NOT NULL DEFAULT 0,
   joined_at INTEGER,
   seen_at INTEGER,
   created_at INTEGER NOT NULL
 );`);
+if (!(db.prepare('PRAGMA table_info(team_members)').all() as { name: string }[]).some((c) => c.name === 'token_private')) db.exec('ALTER TABLE team_members ADD COLUMN token_private INTEGER NOT NULL DEFAULT 0');
 // Who wrote a post (null: the owner), and why it was sent back.
 for (const t of ['posts', 'social_posts']) {
   const have = new Set((db.prepare(`PRAGMA table_info(${t})`).all() as { name: string }[]).map((c) => c.name));
@@ -45,7 +48,7 @@ for (const t of ['posts', 'social_posts']) {
   if (!have.has('review_note')) db.exec(`ALTER TABLE ${t} ADD COLUMN review_note TEXT`);
 }
 
-interface Row { id: number; email: string; name: string; perms: string; active: number; token_until: number; mailed_at: number; joined_at: number | null; seen_at: number | null; created_at: number }
+interface Row { id: number; email: string; name: string; perms: string; active: number; token_until: number; token_private: number; mailed_at: number; joined_at: number | null; seen_at: number | null; created_at: number }
 export interface Member { id: number; email: string; name: string; perms: Perms }
 
 export function cleanPerms(v: any): Perms {
@@ -96,7 +99,8 @@ type Rule = true | false | string; // a string is the reason shown to them
 function allowed(m: Member, method: string, path: string): Rule {
   const p = m.perms;
   const get = method === 'GET' || method === 'HEAD';
-  if (get && ['/api/apps', '/api/shell'].includes(path)) return true;
+  if (get && ['/api/apps', '/api/shell', '/api/workspaces'].includes(path)) return true;
+  if (method === 'POST' && path === '/api/workspaces/open') return true; // their own account elsewhere
 
   const write = (app: PostApp, table: 'posts' | 'social_posts', rest: string): Rule => {
     if (rest === '' && method === 'POST') return true;
@@ -151,7 +155,7 @@ export const teamGate: RequestHandler = (req, res, next) => {
   }
   if (isApi) return void res.status(403).json({ error: ok || 'You do not have access to this. Ask the owner of this workspace.' });
   // Connecting accounts is for the owner; other pages are plain files that load their data through the API above.
-  if (/^\/((facebook|reddit|linkedin)\/)?auth\/(?!google(\/|$))/i.test(path)) return void res.redirect('/');
+  if (/^\/((facebook|reddit|linkedin)\/)?auth\/(?!(google|workspace)(\/|$))/i.test(path)) return void res.redirect('/');
   next();
 };
 
@@ -166,9 +170,9 @@ export function memberApps(m: Member, on: Record<string, boolean>): Record<strin
 
 const sha = (v: string) => crypto.createHash('sha256').update(v).digest('hex');
 const byId = (id: unknown) => db.prepare('SELECT * FROM team_members WHERE id = ?').get(Number(id)) as Row | undefined;
-function newLink(id: number, ttl: number): string {
+function newLink(id: number, ttl: number, onlyThem = false): string {
   const token = crypto.randomBytes(32).toString('base64url');
-  db.prepare('UPDATE team_members SET token_hash = ?, token_until = ? WHERE id = ?').run(sha(token), Date.now() + ttl, id);
+  db.prepare('UPDATE team_members SET token_hash = ?, token_until = ?, token_private = ? WHERE id = ?').run(sha(token), Date.now() + ttl, onlyThem ? 1 : 0, id);
   return `${config.baseUrl}/#join=${token}`; // after the #, so it never reaches a server log
 }
 const describe = (p: Perms): string => {
@@ -200,6 +204,7 @@ export function memberByEmail(email: string): Member | undefined {
   const r = db.prepare('SELECT * FROM team_members WHERE email = ? AND active = 1').get(email.toLowerCase()) as Row | undefined;
   return r && toMember(r);
 }
+export const allMembers = (): Member[] => (db.prepare('SELECT * FROM team_members WHERE active = 1').all() as Row[]).map(toMember);
 export function joined(id: number): void {
   db.prepare('UPDATE team_members SET joined_at = COALESCE(joined_at, ?), token_hash = NULL WHERE id = ?').run(Date.now(), id);
 }
@@ -221,7 +226,7 @@ teamPublic.post('/join', (req, res) => {
   const r = !managed() && /^[\w-]{43}$/.test(t) ? (db.prepare('SELECT * FROM team_members WHERE token_hash = ? AND token_until > ? AND active = 1').get(sha(t), Date.now()) as Row | undefined) : undefined;
   if (!r) return void res.status(410).json({ error: 'This link was already used or has expired. Ask for a new one.' });
   joined(r.id);
-  startSession(req, res, { method: 'link', email: r.email, name: r.name, member: r.id });
+  startSession(req, res, { method: 'link', email: r.email, name: r.name, member: r.id, verified: !!r.token_private });
   res.json({ ok: true });
 });
 // The answer never says whether an address is on the team.
@@ -231,7 +236,7 @@ teamPublic.post('/link', (req, res) => {
   const r = !managed() && mailConfigured() ? (db.prepare('SELECT * FROM team_members WHERE email = ? AND active = 1').get(email) as Row | undefined) : undefined;
   if (r && Date.now() - r.mailed_at > 60_000) {
     db.prepare('UPDATE team_members SET mailed_at = ? WHERE id = ?').run(Date.now(), r.id);
-    sendMail({ to: r.email, tag: 'invite', subject: 'Your sign-in link for Autopilot', text: `Hi ${r.name},\n\nOpen this link to sign in. It works once, for 30 minutes:\n${newLink(r.id, 30 * 60_000)}\n\nIf you did not ask for it, ignore this email.` })
+    sendMail({ to: r.email, tag: 'invite', subject: 'Your sign-in link for Autopilot', text: `Hi ${r.name},\n\nOpen this link to sign in. It works once, for 30 minutes:\n${newLink(r.id, 30 * 60_000, true)}\n\nIf you did not ask for it, ignore this email.` })
       .catch((e) => log('warn', `Team sign-in link: ${redact((e as Error).message)}`));
   }
   res.json({ ok: true });
@@ -285,6 +290,11 @@ function overview() {
 
 export const teamRouter = express.Router();
 teamRouter.use((_req, res, next) => (managed() ? void res.status(404).json({ error: 'Not found' }) : next()));
+// After any change to the team, the instances of people on it hear about it.
+teamRouter.use((req, res, next) => {
+  if (req.method !== 'GET') res.on('finish', () => void syncTeams());
+  next();
+});
 teamRouter.get('/', wrap(() => overview()));
 teamRouter.post('/', wrap(async (req) => {
   const email = text(req.body?.email, 201).toLowerCase();

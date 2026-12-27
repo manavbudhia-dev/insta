@@ -75,6 +75,9 @@ export const clientLoginLink = (c: Client): Promise<{ path: string }> => call(c,
 /** Who registered, for the Account page there. */
 export const sendProfile = (c: Client, p: { name: string; business: string; phone: string }) => call(c, 'PUT', '/profile', p);
 
+/** Where the instance's owner is on the team; empty when nowhere. */
+export const sendTeams = (c: Client, team: string) => call(c, 'PUT', '/teams', { team });
+
 const view = (c: Client, s: any) => ({ name: c.name, url: c.url, ig: c.ig, online: true, ...s });
 const offline = (c: Client, e: unknown) => ({ name: c.name, url: c.url, ig: c.ig, online: false, error: (e as Error).message || 'unreachable' });
 

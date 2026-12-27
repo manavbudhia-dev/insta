@@ -7,6 +7,7 @@ import crypto from 'node:crypto';
 import express from 'express';
 import { db, getSetting, log, setSetting } from './db.js';
 import { deleteAt, hasProfile, initProfile } from './account.js';
+import { saveTeams } from './workspaces.js';
 import { makeToken } from './auth.js';
 import { changeTrial, trialContact, trialEnded, trialView } from './trial.js';
 
@@ -100,6 +101,10 @@ export function controlRouter(status: () => Record<string, unknown>) {
       setSetting('apps_upsell', JSON.stringify({ message: String(b.upsell.message ?? '').slice(0, 500), contact: String(b.upsell.contact ?? '').slice(0, 200) }));
     }
     res.json(ownerView());
+  });
+  r.put('/teams', (req, res) => {
+    saveTeams(req.body?.team);
+    res.json({ ok: true });
   });
   r.put('/profile', (req, res) => {
     initProfile(req.body);

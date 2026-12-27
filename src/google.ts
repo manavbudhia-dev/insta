@@ -13,6 +13,7 @@ import { config, googleConfigured } from './config.js';
 import { log, redact } from './db.js';
 import { notifyOwner } from './mail.js';
 import { joined, memberByEmail } from './team.js';
+import { ownWorkspace } from './workspaces.js';
 import { trialGoogle } from './trials.js';
 
 const STATE_COOKIE = 'g_oauth';
@@ -133,12 +134,13 @@ googleRouter.get('/callback', async (req: Request, res: Response) => {
     if (!email || c.email_verified !== true) return fail('Your Google account has no verified email address.');
 
     const name = typeof c.name === 'string' ? c.name.trim() : typeof c.given_name === 'string' ? c.given_name.trim() : '';
-    const member = emailAllowed(email) ? undefined : memberByEmail(email);
+    // From the trial pages they want their own account, even when they are on the team as well.
+    const member = emailAllowed(email) || saved.next === '/trial' ? undefined : memberByEmail(email);
     if (member) {
       joined(member.id);
       startSession(req, res, { method: 'google', email, name: name || member.name, picture: safePicture(c.picture), member: member.id });
       const next = safeNext(saved.next);
-      return res.redirect(next === '/trial' ? '/' : next);
+      return res.redirect(next === '/' && ownWorkspace(req, email) ? '/#accounts' : next);
     }
     if (!emailAllowed(email) || saved.next === '/trial') {
       const to = await trialGoogle(req, res, email, name);
