@@ -83,6 +83,7 @@
 
   // The home page fires this after sign-in and every minute, so "due" and "sent" stay current.
   window.addEventListener('hub:render', async () => {
+    if ($('#reminders').hidden) return;
     const first = !data;
     try { data = await api(''); paint(); } catch { return; }
     if (first && location.hash === '#reminders') $('#reminders').scrollIntoView();

@@ -243,6 +243,9 @@ which passes it on, so only that one address has to be registered with Meta.
 Connecting Instagram works as for any client (see above): until Meta App Review is done, the person shares their account
 with your business portfolio first.
 
+Client and trial instances do not show or answer the owner's tooling: reminders and Telegram alerts, LeadFinder, the n8n
+setup and webhooks, email settings, and the Meta app part of the setup checklist. Those exist on your own instance only.
+
 ### Choosing tools per client (Clients page)
 
 On your main dashboard, **Clients** (top right of the home page, at `/clients`) lists every client with a switch for
