@@ -390,7 +390,7 @@
       </div>
       <div><h3>${esc(a.name)}</h3><p>${esc(a.desc)}</p></div>
       <ul class="perks">${(PERKS[a.id] || []).map((p) => `<li>${esc(p)}</li>`).join('')}</ul>
-      <div class="app-foot"><span class="note">Not in your plan yet</span><span class="open">Unlock ${ic('arrow')}</span></div>
+      <div class="app-foot"><span class="note">${appsInfo.trial?.ended ? 'Your trial has ended' : 'Not in your plan yet'}</span><span class="open">Unlock ${ic('arrow')}</span></div>
     </a>`;
   const card = (a) => `
     <a class="app" href="${a.href}">
@@ -402,6 +402,18 @@
       <div class="stats">${a.stats.map(([v, l]) => `<div class="stat"><b>${v == null ? '–' : num(v)}</b><span>${esc(l)}</span></div>`).join('')}</div>
       <div class="app-foot"><span class="note">${esc(a.note || '')}</span><span class="open">Open ${ic('arrow')}</span></div>
     </a>`;
+
+  /** On a free trial: how long is left, or that it is over. */
+  function showTrial(t) {
+    const bar = $('#trial-bar');
+    bar.hidden = !t;
+    if (!t) return;
+    const c = String(appsInfo.upsell?.contact || '');
+    const digits = c.replace(/[\s()+.-]/g, '');
+    const href = /^\d{8,15}$/.test(digits) ? `https://wa.me/${digits}` : /^[^\s@]+@[^\s@]+$/.test(c) ? `mailto:${c}?subject=${encodeURIComponent('Continue Autopilot')}` : /^https?:\/\//i.test(c) ? c : '';
+    const end = new Date(t.endsAt).toLocaleDateString(undefined, { day: 'numeric', month: 'long' });
+    bar.innerHTML = `<p>${t.ended ? `<b>Your free trial ended on ${end}.</b> Automatic replies have stopped. Your rules and messages are saved.` : `<b>Free trial: ${t.daysLeft} day${t.daysLeft === 1 ? '' : 's'} left.</b> It ends on ${end}.`}</p>${href ? `<a class="btn${t.ended ? ' primary' : ''}" href="${esc(href)}" target="_blank" rel="noopener">Continue with a plan</a>` : ''}`;
+  }
 
   // The signed-in person: Google photo, name and email when they used Google; nothing for a password session.
   function showMe(u) {
@@ -646,6 +658,7 @@
     if (next && /^\/(dm|scheduler|linkedin|whatsapp|facebook|reddit|locked|clients)[\w./?=&#-]*$/.test(next)) return location.replace(next);
     appsInfo = (await safe(get('/api/apps'))) || appsInfo;
     $('#clients-link').hidden = !appsInfo.clients;
+    showTrial(appsInfo.trial);
     if (next && /^\/(dm|scheduler|linkedin|whatsapp|facebook|reddit)\/[\w./?=&#-]*$/.test(next)) return location.replace(next);
     $('#login').hidden = true;
     $('#hub').hidden = false;

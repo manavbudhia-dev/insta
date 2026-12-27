@@ -3,7 +3,7 @@ import { fileURLToPath } from 'node:url';
 import express from 'express';
 import { assertConfig, config, googleConfigured } from './config.js';
 import { api } from './api.js';
-import { appEnabled, appsView, controlRouter, lastActivity, type AppId } from './apps.js';
+import { APPS, appEnabled, appsView, controlRouter, lastActivity, type AppId } from './apps.js';
 import { clientsAvailable, clientsRouter } from './clients.js';
 import { checkToken, currentUser, endSession, isLoggedIn, login, logout, makeToken, passwordLoginEnabled, requireLogin } from './auth.js';
 import { googleRouter } from './google.js';
@@ -25,9 +25,12 @@ import { createSocialApp } from './social/routes.js';
 import { startSocial, stopSocial } from './social/scheduler.js';
 import { PLATFORMS } from './social/store.js';
 import { theme, themedPages } from './theme.js';
+import { initTrial, startTrialMails } from './trial.js';
+import { startTrialAlerts, trialSignup, trialsOpen, trialsRouter } from './trials.js';
 import { receiveWebhook, verifyWebhook } from './webhook.js';
 
 assertConfig();
+initTrial(APPS);
 
 const publicDir = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'public');
 const app = express();
@@ -148,6 +151,9 @@ app.use(express.json({ limit: '1mb' }));
 
 app.post('/api/login', login);
 app.post('/api/logout', logout);
+// Free trial signup: public, main instance only.
+app.use('/api/trial', trialSignup);
+app.use('/api/trials', requireLogin, trialsRouter);
 // The login forms read which sign-in methods this server offers.
 app.get('/api/session', (req, res) => {
   const user = currentUser(req);
@@ -171,7 +177,7 @@ app.post('/api/mail/test', requireLogin, async (_req, res) => {
 // LeadFinder: Instagram and WhatsApp contacts become leads in the LeadFinder app.
 app.use('/api/leadfinder/router', requireLogin, routerRouter);
 app.use('/api/leadfinder', requireLogin, leadFinderRouter);
-app.get('/api/apps', requireLogin, (_req, res) => void res.json({ ...appsView(), clients: clientsAvailable() }));
+app.get('/api/apps', requireLogin, (_req, res) => void res.json({ ...appsView(), clients: clientsAvailable() || trialsOpen() }));
 app.use('/api/clients', requireLogin, clientsRouter);
 app.use('/api/reminders', requireLogin, remindersRouter);
 
@@ -215,6 +221,7 @@ app.get('/', (_req, res) => res.sendFile(path.join(publicDir, 'home.html')));
 app.get(['/dm', '/dm/'], locked('dm', () => false), (_req, res) => res.sendFile(path.join(publicDir, 'index.html')));
 app.get(['/scheduler', '/scheduler/'], locked('scheduler', () => false), (_req, res) => res.sendFile(path.join(publicDir, 'index.html')));
 app.get('/locked', (_req, res) => res.sendFile(path.join(publicDir, 'locked.html')));
+app.get('/trial', (_req, res) => res.sendFile(path.join(publicDir, 'trial.html')));
 app.get('/clients', (_req, res) => res.sendFile(path.join(publicDir, 'clients.html')));
 app.use(themedPages(publicDir));
 app.use(express.static(publicDir, { extensions: ['html'], index: false }));
@@ -239,6 +246,8 @@ const server = app.listen(config.port, () => {
   startSocial();
   startFlowTimer();
   startReminders();
+  startTrialMails();
+  startTrialAlerts();
   startWebhookWatch();
   startSnapshots();
   linkedin.start();

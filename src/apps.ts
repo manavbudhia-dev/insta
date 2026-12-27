@@ -6,6 +6,7 @@
 import crypto from 'node:crypto';
 import express from 'express';
 import { db, getSetting, log, setSetting } from './db.js';
+import { changeTrial, trialContact, trialEnded, trialView } from './trial.js';
 
 export const APPS = ['dm', 'scheduler', 'linkedin', 'whatsapp', 'facebook', 'reddit'] as const;
 export type AppId = (typeof APPS)[number];
@@ -18,7 +19,8 @@ const controlSecret = () => (process.env.CONTROL_SECRET ?? '').trim();
 /** True on a client instance managed from the main dashboard. */
 export const managed = () => controlSecret().length >= 16;
 
-export function enabledApps(): Record<AppId, boolean> {
+/** The owner's switches as saved, whether or not a trial is over. */
+function switches(): Record<AppId, boolean> {
   const all = Object.fromEntries(APPS.map((a) => [a, true])) as Record<AppId, boolean>;
   if (!managed()) return all;
   let saved: Partial<Record<AppId, boolean>> = {};
@@ -31,22 +33,30 @@ export function enabledApps(): Record<AppId, boolean> {
   if (Object.keys(saved).length) for (const a of APPS) all[a] = saved[a] === true;
   return all;
 }
+/** What works right now: the owner's switches, or nothing once a free trial is over. */
+export function enabledApps(): Record<AppId, boolean> {
+  const all = switches();
+  if (managed() && trialEnded()) for (const a of APPS) all[a] = false;
+  return all;
+}
 export const appEnabled = (id: AppId) => enabledApps()[id];
 
 export interface Upsell { message: string; contact: string }
 export function upsell(): Upsell {
   try {
     const u = JSON.parse(getSetting('apps_upsell') || '{}');
-    return { message: String(u.message ?? ''), contact: String(u.contact ?? '') };
+    return { message: String(u.message ?? ''), contact: String(u.contact || trialContact()) };
   } catch {
-    return { message: '', contact: '' };
+    return { message: '', contact: trialContact() };
   }
 }
 
 /** What the dashboard pages need: which apps are on, and what a locked app should say. */
 export function appsView() {
-  return { managed: managed(), apps: enabledApps(), names: APP_NAMES, upsell: upsell() };
+  return { managed: managed(), apps: enabledApps(), names: APP_NAMES, upsell: upsell(), trial: managed() ? trialView() : null };
 }
+/** For the owner's Clients page: the switches stay visible (and editable) after a trial has ended. */
+const ownerView = () => ({ ...appsView(), apps: switches() });
 
 function safeEqual(a: string, b: string): boolean {
   const x = crypto.createHash('sha256').update(a).digest();
@@ -69,11 +79,11 @@ export function controlRouter(status: () => Record<string, unknown>) {
     next();
   });
   r.use(express.json({ limit: '16kb' }));
-  r.get('/status', (_req, res) => void res.json({ ...appsView(), ...status() }));
+  r.get('/status', (_req, res) => void res.json({ ...ownerView(), ...status() }));
   r.put('/apps', (req, res) => {
     const b = req.body ?? {};
     if (b.apps && typeof b.apps === 'object') {
-      const cur = enabledApps();
+      const cur = switches();
       for (const a of APPS) if (typeof b.apps[a] === 'boolean') cur[a] = b.apps[a];
       const before = getSetting('apps_enabled');
       setSetting('apps_enabled', JSON.stringify(cur));
@@ -84,7 +94,12 @@ export function controlRouter(status: () => Record<string, unknown>) {
     if (b.upsell && typeof b.upsell === 'object') {
       setSetting('apps_upsell', JSON.stringify({ message: String(b.upsell.message ?? '').slice(0, 500), contact: String(b.upsell.contact ?? '').slice(0, 200) }));
     }
-    res.json(appsView());
+    res.json(ownerView());
+  });
+  r.put('/trial', (req, res) => {
+    const error = changeTrial(req.body ?? {});
+    if (error) return void res.status(400).json({ error });
+    res.json(ownerView());
   });
   return r;
 }

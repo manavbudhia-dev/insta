@@ -8,7 +8,7 @@ import express from 'express';
 import { APPS, managed, type AppId } from './apps.js';
 import { getSetting, log, setSetting } from './db.js';
 
-interface Client { name: string; url: string; internal: string; ig: string; secret: string }
+export interface Client { name: string; url: string; internal: string; ig: string; secret: string }
 
 const DEFAULT_UPSELL = { message: "This tool isn't part of your plan yet. Get in touch to unlock it.", contact: '' };
 
@@ -56,6 +56,9 @@ async function call(c: Client, method: 'GET' | 'PUT', path: string, body?: unkno
   return json;
 }
 
+/** One client's switches, account and trial, straight from its instance. */
+export const clientStatus = (c: Client) => call(c, 'GET', '/status');
+
 const view = (c: Client, s: any) => ({ name: c.name, url: c.url, ig: c.ig, online: true, ...s });
 const offline = (c: Client, e: unknown) => ({ name: c.name, url: c.url, ig: c.ig, online: false, error: (e as Error).message || 'unreachable' });
 
@@ -73,6 +76,20 @@ clientsRouter.put('/upsell', async (req, res) => {
   setSetting('client_upsell', JSON.stringify(u));
   const results = await Promise.all(clients().map((c) => call(c, 'PUT', '/apps', { upsell: u }).then(() => ({ name: c.name, ok: true }), (e) => ({ name: c.name, ok: false, error: (e as Error).message }))));
   res.json({ upsell: u, results });
+});
+
+clientsRouter.put('/:name/trial', async (req, res) => {
+  const c = clients().find((x) => x.name === req.params.name);
+  if (!c) return void res.status(404).json({ error: 'No such client' });
+  const b = req.body?.permanent === true ? { permanent: true } : { extendDays: Number(req.body?.extendDays) };
+  if (!('permanent' in b) && !(Number.isInteger(b.extendDays) && b.extendDays! >= 1 && b.extendDays! <= 365)) return void res.status(400).json({ error: 'Give a whole number of days from 1 to 365' });
+  try {
+    const s = await call(c, 'PUT', '/trial', b);
+    log('info', `Client ${c.name}: ${'permanent' in b ? 'made permanent' : `trial extended by ${b.extendDays} days`}`);
+    res.json(view(c, s));
+  } catch (e) {
+    res.status(502).json({ error: `Could not reach ${c.name}: ${(e as Error).message}` });
+  }
 });
 
 clientsRouter.put('/:name', async (req, res) => {
