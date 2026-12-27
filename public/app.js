@@ -7,7 +7,7 @@
   // One page, two mini apps: /dm/ (DM automation) and /scheduler/ (Instagram scheduler). Each shows only its own
   // pages; a link to a page of the other app (e.g. "Schedule post" on the DM overview) opens that app instead.
   const APPS = {
-    dm: { name: 'DM Automation', path: '/dm/', home: 'overview', views: ['overview', 'rules', 'flows', 'flow', 'inbox', 'insights', 'activity', 'settings'] },
+    dm: { name: 'DM Automation', path: '/dm/', home: 'overview', views: ['overview', 'rules', 'flows', 'flow', 'inbox', 'orders', 'insights', 'activity', 'settings'] },
     scheduler: { name: 'Instagram Scheduler', path: '/scheduler/', home: 'posts', views: ['posts', 'insights'] },
   };
   const MODE = location.pathname.startsWith('/scheduler') ? 'scheduler' : 'dm';
@@ -41,6 +41,7 @@
 
   // ---------- icons (24px grid, stroke) ----------
   const P = {
+    box: '<path d="M21 8 12 3 3 8v8l9 5 9-5z"/><path d="m3 8 9 5 9-5M12 13v8M7.5 5.5l9 5"/>',
     home: '<path d="m3 9 9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><path d="M9 22V12h6v10"/>',
     flow: '<circle cx="6" cy="6" r="2.6"/><circle cx="18" cy="12" r="2.6"/><circle cx="6" cy="18" r="2.6"/><path d="M8.4 7.2c3.8.6 5 2.2 7.2 3.6M8.4 16.8c3.8-.6 5-2.2 7.2-3.6"/>',
     chat: '<path d="M21 15a2 2 0 0 1-2 2H8l-5 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/>',
@@ -260,7 +261,8 @@
     rules: { icon: 'zap', title: () => 'Automations', sub: 'Each rule watches for a trigger and sends a reply. The first matching rule wins.' },
     flows: { icon: 'flow', title: () => 'Flows', sub: 'Multi-step conversations built visually: buttons, questions, conditions, delays and tags.' },
     flow: { icon: 'flow', title: () => 'Flow builder', sub: '' },
-    inbox: { icon: 'chat', title: () => 'Inbox', sub: 'Conversations and comments handled by your automations.' },
+    orders: { icon: 'box', title: () => 'Orders', sub: 'Written from your chats. One tap tells the customer.' },
+    inbox: { icon: 'chat', title: () => 'Inbox', sub: 'Important chats first, with dates, notes and follow-ups.' },
     posts: { icon: 'calendar', title: () => 'Content calendar', sub: 'Plan photos, carousels, reels and stories by month. Times are in your local timezone.' },
     insights: { icon: 'chart', title: () => 'Insights', sub: 'How your conversations, automations and posts are performing.' },
     activity: { icon: 'activity', title: () => 'Activity', sub: 'Every reply the system queued, and what happened to it.' },
@@ -446,7 +448,7 @@
     if (MEMBER) {
       // A team member sees only the pages they may use.
       const p = MEMBER.perms;
-      const can = { inbox: p.inbox, rules: p.automations, flows: p.automations, flow: p.automations, insights: p.insights, posts: p.instagram };
+      const can = { inbox: p.inbox, orders: p.inbox, rules: p.automations, flows: p.automations, flow: p.automations, insights: p.insights, posts: p.instagram };
       for (const a of [APP, OTHER]) a.views = a.views.filter((v) => can[v]);
       if (!APP.views.length) return location.replace('/');
       if (!APP.views.includes(APP.home)) APP.home = APP.views[0];
@@ -1024,65 +1026,153 @@
 
   // ---------- inbox ----------
 
-  let openContact = null;
-  const nameOf = (c) => (c.username ? '@' + c.username : c.name || c.igsid);
+  let openContact = null, inboxTab = null;
+  const nameOf = (c) => (c.username ? '@' + c.username : c.name || `Instagram user …${String(c.igsid).slice(-4)}`);
   const initialOf = (c) => esc((c.username || c.name || '?').charAt(0).toUpperCase());
+  const INBOX_TABS = [
+    ['important', 'Important', (c) => c.important], ['reply', 'To reply', (c) => c.needs_reply],
+    ['follow', 'Follow-ups', (c) => c.follow_up_at], ['all', 'All', () => true],
+  ];
+  const INBOX_EMPTY = {
+    important: 'No important chats right now. Messages about prices, orders, bookings, payments or dates, and phone numbers, show up here by themselves.',
+    reply: 'You have answered everyone.', follow: 'No follow-ups yet. Open a chat and set a date.', all: 'No conversations yet.',
+  };
+  const tzMin = () => -new Date().getTimezoneOffset();
+  const tagsOf = (labels) => labels.map((l) => `<span class="ib-tag ${{ Problem: 'bad', Urgent: 'bad', Price: 'ok', Order: 'ok', Booking: 'ok', Payment: 'ok' }[l] || ''}">${esc(l)}</span>`).join('');
+  const dayName = (ms) => {
+    const d = new Date(ms).setHours(0, 0, 0, 0), n = Math.round((new Date().setHours(0, 0, 0, 0) - d) / 864e5);
+    return n === 0 ? 'Today' : n === 1 ? 'Yesterday' : n === -1 ? 'Tomorrow' : new Date(ms).toLocaleDateString([], { weekday: 'long', day: 'numeric', month: 'short', ...(Math.abs(n) > 300 ? { year: 'numeric' } : {}) });
+  };
+  const clock = (ms) => new Date(ms).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
   views.inbox = async () => {
+    const wanted = location.hash.split('/')[1];
+    if (wanted) { openContact = decodeURIComponent(wanted); inboxTab = 'all'; history.replaceState(null, '', '#inbox'); }
     main.innerHTML = `
       <div class="card inbox">
-        <div class="threads"><div class="search"><input id="search" placeholder="Search people…" aria-label="Search people"></div><div id="threads"></div></div>
+        <div class="threads"><div class="search"><input id="search" placeholder="Search people and notes…" aria-label="Search people and notes"><div class="ib-tabs" id="ib-tabs" role="tablist"></div></div><div id="threads"></div></div>
         <div class="chat" id="chat"><div class="empty">Select a conversation.</div></div>
+        <aside class="ib-side" id="ib-side" aria-label="Notes and follow-up" hidden></aside>
       </div>`;
+    const url = () => `/contacts/${encodeURIComponent(openContact)}`;
     const loadThreads = async () => {
-      const list = await api('/contacts?q=' + encodeURIComponent($('#search')?.value ?? ''));
+      const list = await api(`/contacts?tz=${tzMin()}&q=` + encodeURIComponent($('#search')?.value ?? ''));
       if (!$('#threads')) return;
-      $('#threads').innerHTML = list.length ? list.map((c) => `
+      const count = Object.fromEntries(INBOX_TABS.map(([k, , test]) => [k, list.filter(test).length]));
+      inboxTab ??= count.important ? 'important' : 'all';
+      $('#ib-tabs').innerHTML = INBOX_TABS.map(([k, label]) => `<button type="button" role="tab" aria-selected="${k === inboxTab}" data-tab="${k}">${label}${k !== 'all' && count[k] ? ` <b>${count[k]}</b>` : ''}</button>`).join('');
+      $$('#ib-tabs button').forEach((b) => (b.onclick = () => { inboxTab = b.dataset.tab; run(loadThreads)(); }));
+      const shown = list.filter(INBOX_TABS.find(([k]) => k === inboxTab)[2]);
+      if (inboxTab === 'follow') shown.sort((a, b) => a.follow_up_at - b.follow_up_at);
+      $('#threads').innerHTML = shown.length ? shown.map((c) => `
         <div class="thread ${c.igsid === openContact ? 'active' : ''}" data-id="${esc(c.igsid)}">
           <div class="av">${initialOf(c)}</div>
-          <div class="grow"><b>${esc(nameOf(c))}</b><span>${esc(c.last_text || '')}</span></div>
+          <div class="grow"><b>${esc(nameOf(c))}</b><span>${esc(c.last_text || '')}</span>
+            ${c.labels.length || c.starred || c.follow_up_at || c.note ? `<div class="ib-tags">${c.starred ? '<span class="ib-tag star">Marked by you</span>' : ''}${tagsOf(c.labels.slice(0, 2))}${c.follow_up_at ? `<span class="ib-tag ${c.follow_up_due ? 'bad' : 'warn'}">Follow up ${esc(dayName(c.follow_up_at))}</span>` : ''}${c.note ? '<span class="ib-tag">Note</span>' : ''}</div>` : ''}</div>
           <time>${short(c.last_at || c.first_seen)}</time>
-        </div>`).join('') : '<div class="empty">No conversations yet.</div>';
+        </div>`).join('') : `<div class="empty">${$('#search').value ? 'Nobody found here.' : INBOX_EMPTY[inboxTab]}</div>`;
       $$('.thread', $('#threads')).forEach((el) => (el.onclick = () => {
         openContact = el.dataset.id;
         loadThreads();
         loadChat();
       }));
     };
-    const loadChat = run(async (keepDraft) => {
+    const drawOrder = async (id) => {
+      const { orders } = await api('/orders').catch(() => ({ orders: [] }));
+      const box = $('#ib-order');
+      if (!box || id !== openContact) return;
+      const o = orders.find((x) => x.igsid === id && !['delivered', 'cancelled'].includes(x.status));
+      box.innerHTML = o ? `<p style="margin:0"><b>${esc(o.item || 'Order')}</b> <span class="pill ${STEP[o.status].cls}">${STEP[o.status].label}</span></p><p><a class="link" href="#orders/${o.id}">Open order</a></p>`
+        : '<button class="btn small" type="button" id="ib-neworder">Make an order from this chat</button>';
+      if (!o) $('#ib-neworder').onclick = run(async () => { const r = await api('/orders', { method: 'POST', body: { igsid: id } }); location.hash = `#orders/${r.id}`; });
+    };
+    /** Notes and follow-up of the open chat. Not redrawn by the refresh, so nothing being typed is lost. */
+    const drawSide = (c) => {
+      const side = $('#ib-side');
+      const at = c.follow_up_at || (c.date && c.date.at > Date.now() ? c.date.at : null);
+      side.hidden = false;
+      side.innerHTML = `
+        <h3>${c.important ? 'Why it is important' : 'This chat'}</h3>
+        ${c.labels.length || c.starred ? `<div class="ib-tags">${c.starred ? '<span class="ib-tag star">Marked by you</span>' : ''}${tagsOf(c.labels)}</div>` : '<p class="muted">Nothing found that needs you.</p>'}
+        <dl>${c.date ? `<dt>Date they wrote</dt><dd>${esc(c.date.text)} <small>${esc(dayName(c.date.at))}</small></dd>` : ''}${c.phone ? `<dt>Phone</dt><dd><a href="tel:${esc(c.phone.replace(/[^\d+]/g, ''))}">${esc(c.phone)}</a></dd>` : ''}${c.email ? `<dt>Email</dt><dd><a href="mailto:${esc(c.email)}">${esc(c.email)}</a></dd>` : ''}</dl>
+        <button class="btn small" type="button" id="ib-mark">${c.important ? 'Mark as done' : 'Mark as important'}</button>
+        <h3>Order</h3>
+        <div id="ib-order"></div>
+        <h3>Follow-up</h3>
+        <form id="ib-follow"><input type="datetime-local" name="at" aria-label="Follow-up date and time" required value="${at ? toLocalInput(at) : ''}"><input name="text" maxlength="200" aria-label="What to do" placeholder="What to do, e.g. send price list" value="${esc(c.follow_up_text)}">
+          <div class="row"><button class="btn small primary" type="submit">${c.follow_up_at ? 'Update' : 'Remind me'}</button>${c.follow_up_at ? '<button class="btn small" type="button" id="ib-clear">Done</button>' : ''}</div></form>
+        ${c.follow_up_at ? `<p class="${c.follow_up_due ? 'late' : 'muted'}">${c.follow_up_due ? 'Due since' : 'Set for'} ${esc(when(c.follow_up_at))}</p>` : ''}
+        <h3>Notes</h3>
+        <textarea id="ib-note" maxlength="4000" placeholder="Only you see this. e.g. wants 2 kg cake, budget 1500">${esc(c.note)}</textarea>
+        <button class="btn small" type="button" id="ib-save">Save note</button>`;
+      const save = (body, msg) => run(async () => {
+        await api(url(), { method: 'PUT', body: typeof body === 'function' ? body() : body });
+        toast(msg);
+        loadThreads();
+        // Whatever is still in the note box is kept, even when another button was pressed.
+        const typed = $('#ib-note')?.value;
+        await loadChat(true, true);
+        if (typed !== undefined && $('#ib-note')) $('#ib-note').value = typed;
+      });
+      drawOrder(c.igsid);
+      $('#ib-mark').onclick = save({ important: !c.important }, c.important ? 'Done. A new message about business brings it back.' : 'Marked as important');
+      $('#ib-save').onclick = save(() => ({ note: $('#ib-note').value }), 'Note saved');
+      if (c.follow_up_at) $('#ib-clear').onclick = save({ follow_up_at: null }, 'Follow-up done');
+      $('#ib-follow').onsubmit = (e) => {
+        e.preventDefault();
+        const f = e.target;
+        save({ follow_up_at: new Date(f.at.value).getTime(), follow_up_text: f.text.value }, 'Follow-up saved')();
+      };
+    };
+    let sideFor = null;
+    const loadChat = run(async (keepDraft, redrawSide) => {
       if (!openContact) return;
+      const asked = openContact;
       const draft = keepDraft ? $('#chat textarea')?.value ?? '' : '';
-      const d = await api(`/contacts/${encodeURIComponent(openContact)}/messages`);
-      if (!$('#chat')) return;
+      const oldBody = keepDraft && $('#chat .chat-body');
+      const scroll = oldBody && oldBody.scrollHeight - oldBody.scrollTop - oldBody.clientHeight > 40 ? oldBody.scrollTop : null;
+      const d = await api(`${url()}/messages?tz=${tzMin()}`);
+      if (!$('#chat') || asked !== openContact) return;
       const c = d.contact;
       const paused = c.paused_until > Date.now();
       const KIND = { comment: 'comment', private_reply: 'DM reply to comment', comment_reply: 'public reply', story_reply: 'story reply', story_mention: 'story mention' };
+      let lastDay = '';
       $('#chat').innerHTML = `
         <div class="chat-head row spread">
           <div class="row"><div class="av">${initialOf(c)}</div><b>${esc(nameOf(c))}</b> <span class="pill ${d.windowOpen ? 'ok' : ''}">${d.windowOpen ? '24h window open' : 'Window closed'}</span>${paused ? ' <span class="pill warn">Automation paused</span>' : ''}</div>
           <div class="row"><button class="btn small" id="pause" type="button">${paused ? 'Resume automation' : 'Pause automation 24h'}</button><button class="btn small danger" id="forget" type="button">Delete</button></div>
         </div>
-        <div class="chat-body">${d.messages.map((m) => `
-          <div class="bubble ${m.direction === 'out' ? 'out' : ''}">${esc(m.text || '')}<small>${KIND[m.kind] ? KIND[m.kind] + ' · ' : ''}${m.direction === 'out' ? (m.source === 'auto' ? 'automation · ' : m.source === 'human' ? 'sent from Instagram · ' : 'you · ') : ''}${when(m.created_at)}</small></div>`).join('') || '<div class="empty">No messages.</div>'}
+        <div class="chat-body">${d.messages.map((m) => {
+          const day = dayName(m.created_at), head = day === lastDay ? '' : `<div class="ib-day">${esc(day)}</div>`;
+          lastDay = day;
+          const f = m.found, labels = f ? [...f.labels, ...(f.date ? ['Date'] : []), ...(f.phone || f.email ? ['Contact details'] : [])] : [];
+          return `${head}<div class="bubble ${m.direction === 'out' ? 'out' : ''} ${labels.length ? 'key' : ''}">${esc(m.text || '')}${labels.length ? `<div class="ib-tags">${tagsOf(labels)}</div>` : ''}<small>${KIND[m.kind] ? KIND[m.kind] + ' · ' : ''}${m.direction === 'out' ? (m.source === 'auto' ? 'automation · ' : m.source === 'human' ? 'sent from Instagram · ' : 'you · ') : ''}${clock(m.created_at)}${m.direction === 'in' && m.text ? ` · <button type="button" class="ib-add" data-add="${m.id}">Add to notes</button>` : ''}</small></div>`;
+        }).join('') || '<div class="empty">No messages.</div>'}
         </div>
         <form class="chat-foot"><textarea placeholder="${d.windowOpen ? 'Write a reply…' : 'You can reply once this person messages again (24-hour rule)'}" ${d.windowOpen ? '' : 'disabled'}></textarea><button class="btn primary" ${d.windowOpen ? '' : 'disabled'}>${ic('send')}Send</button></form>`;
+      if (sideFor !== openContact || redrawSide) { sideFor = openContact; drawSide(c); }
       const bodyEl = $('#chat .chat-body');
-      bodyEl.scrollTop = bodyEl.scrollHeight;
+      bodyEl.scrollTop = scroll ?? bodyEl.scrollHeight;
+      $$('[data-add]', bodyEl).forEach((b) => (b.onclick = () => {
+        const m = d.messages.find((x) => x.id === Number(b.dataset.add)), box = $('#ib-note');
+        box.value = `${box.value.trim() ? box.value.trimEnd() + '\n' : ''}${new Date(m.created_at).toLocaleDateString([], { day: 'numeric', month: 'short' })}: ${m.text}`.slice(0, 4000);
+        $('#ib-save').click();
+      }));
       const ta = $('#chat textarea');
       ta.value = draft;
       $('#chat form').onsubmit = run(async (e) => {
         e.preventDefault();
-        await api(`/contacts/${encodeURIComponent(openContact)}/send`, { method: 'POST', body: { text: ta.value } });
+        await api(`${url()}/send`, { method: 'POST', body: { text: ta.value } });
         ta.value = '';
         toast('Queued — it sends within a few seconds');
         setTimeout(() => loadChat(), 2500);
       });
       $('#pause').onclick = run(async () => {
-        await api(`/contacts/${encodeURIComponent(openContact)}/pause`, { method: 'POST', body: { minutes: paused ? 0 : 1440 } });
+        await api(`${url()}/pause`, { method: 'POST', body: { minutes: paused ? 0 : 1440 } });
         loadChat();
       });
       $('#forget').onclick = run(async () => {
-        if (!confirm('Delete this person and their conversation history from this dashboard?')) return;
-        await api(`/contacts/${encodeURIComponent(openContact)}`, { method: 'DELETE' });
+        if (!confirm('Delete this person, their conversation history and your notes from this dashboard?')) return;
+        await api(url(), { method: 'DELETE' });
         openContact = null;
         views.inbox();
       });
@@ -1097,8 +1187,84 @@
     refreshTimer = setInterval(() => {
       if (!visible()) return;
       run(loadThreads)();
-      if (document.activeElement?.tagName !== 'TEXTAREA') loadChat(true);
+      if (!$('#chat')?.contains(document.activeElement)) loadChat(true);
     }, 20000);
+  };
+
+  // ---------- orders ----------
+
+  const STEP = {
+    new: { label: 'New', cls: 'warn', next: 'confirmed', act: 'Confirm' }, confirmed: { label: 'Preparing', cls: 'accent', next: 'ready', act: 'Ready' },
+    ready: { label: 'Ready', cls: 'ok', next: 'dispatched', act: 'Dispatched' }, dispatched: { label: 'On the way', cls: 'ok', next: 'delivered', act: 'Delivered' },
+    delivered: { label: 'Delivered', cls: '' }, cancelled: { label: 'Cancelled', cls: 'bad' },
+  };
+  const ORDER_TABS = [['open', 'Open', (o) => !['delivered', 'cancelled'].includes(o.status)], ['new', 'New', (o) => o.status === 'new'], ['confirmed', 'Preparing', (o) => o.status === 'confirmed'], ['ready', 'Ready', (o) => o.status === 'ready'], ['dispatched', 'On the way', (o) => o.status === 'dispatched'], ['past', 'Past', (o) => ['delivered', 'cancelled'].includes(o.status)]];
+  let orderTab = 'open';
+  const unsent = new Map(); // order id -> the message Instagram did not allow, to send another way
+  views.orders = async () => {
+    const g = gen, wanted = Number(location.hash.split('/')[1]) || null;
+    if (wanted) history.replaceState(null, '', '#orders');
+    const { orders, templates } = await api('/orders');
+    if (g !== gen) return;
+    if (wanted && !orders.filter(ORDER_TABS.find(([k]) => k === orderTab)[2]).some((o) => o.id === wanted)) orderTab = 'open';
+    const editing = new Set(wanted ? [wanted] : []);
+    const waLink = (o, text) => { const n = o.phone.replace(/\D/g, ''); return n.length >= 10 ? `https://wa.me/${n.length === 10 ? '91' + n : n}?text=${encodeURIComponent(text)}` : ''; };
+    const card = (o) => {
+      const s = STEP[o.status], late = o.due_at && o.due_at < Date.now() && ['new', 'confirmed'].includes(o.status), miss = unsent.get(o.id);
+      const info = [['Date', o.due_at ? `${dayName(o.due_at)}, ${clock(o.due_at)}` : '', late], ['Total', o.amount], ['Phone', o.phone], ['Address', o.address], ['Tracking', o.tracking]].filter(([, v]) => v);
+      return `<article class="od" data-id="${o.id}">
+        <div class="od-top"><div><h3>${esc(o.item || 'Item not clear yet')} <span class="pill ${s.cls}">${s.label}</span></h3><p class="muted"><a class="link" href="#inbox/${encodeURIComponent(o.igsid)}">${esc(nameOf(o))}</a>${o.source ? ` · “${esc(o.source.length > 90 ? o.source.slice(0, 89) + '…' : o.source)}”` : ''}</p></div></div>
+        ${info.length ? `<dl>${info.map(([k, v, bad]) => `<div><dt>${k}</dt><dd ${bad ? 'class="late"' : ''}>${esc(v)}</dd></div>`).join('')}</dl>` : ''}
+        ${miss ? `<div class="od-miss"><p><b>Instagram did not allow this message:</b> the customer last wrote more than 24 hours ago. The order is updated. Send it another way:</p><div class="row">${waLink(o, miss) ? `<a class="btn small primary" target="_blank" rel="noopener" href="${esc(waLink(o, miss))}">Send on WhatsApp</a>` : ''}<button class="btn small" type="button" data-copy>Copy message</button><button class="btn small" type="button" data-hide>Hide</button></div></div>` : ''}
+        ${editing.has(o.id) ? `<form class="od-form"><label>Item<input name="item" maxlength="200" value="${esc(o.item)}"></label><label>Date<input name="due" type="datetime-local" value="${o.due_at ? toLocalInput(o.due_at) : ''}"></label><label>Total<input name="amount" maxlength="40" placeholder="₹1500" value="${esc(o.amount)}"></label><label>Phone<input name="phone" maxlength="30" value="${esc(o.phone)}"></label><label class="wide">Address<input name="address" maxlength="400" value="${esc(o.address)}"></label><label class="wide">Courier or tracking link<input name="tracking" maxlength="300" value="${esc(o.tracking)}"></label><div class="row"><button class="btn small primary" type="submit">Save</button><button class="btn small" type="button" data-edit>Close</button></div></form>` : ''}
+        <div class="row od-acts">${s.next ? `<button class="btn small primary" type="button" data-step="${s.next}" data-tell="1">${s.act} + tell customer</button><button class="btn small" type="button" data-step="${s.next}">${s.act} only</button>` : ''}${editing.has(o.id) ? '' : '<button class="btn small" type="button" data-edit>Edit details</button>'}${s.next ? `<button class="btn small" type="button" data-step="cancelled">${o.status === 'new' ? 'Not an order' : 'Cancel'}</button>` : ''}</div>
+      </article>`;
+    };
+    const draw = () => {
+      const shown = orders.filter(ORDER_TABS.find(([k]) => k === orderTab)[2]);
+      main.innerHTML = `<section class="card">
+        <div class="ib-tabs od-tabs" role="tablist">${ORDER_TABS.map(([k, label, test]) => { const n = orders.filter(test).length; return `<button type="button" role="tab" aria-selected="${k === orderTab}" data-tab="${k}">${label}${n ? ` <b>${n}</b>` : ''}</button>`; }).join('')}</div>
+        ${shown.map(card).join('') || `<div class="empty">${orders.length ? 'No orders here.' : 'No orders yet. When a customer writes something like “2 kg cake chahiye, 3 January”, the order appears here by itself.'}</div>`}
+      </section>
+      <details class="card od-help"><summary>How orders update by themselves, and the messages customers get</summary>
+        <p class="muted">Write to the customer in Instagram as usual. “Order confirmed”, “cake ready hai”, “dispatch kar diya” or “delivered” moves their order to that step. The buttons above do the same and send one of these messages. A line is left out when the order has nothing to put in it.</p>
+        ${MEMBER ? '' : `<form id="od-tpl">${['confirmed', 'ready', 'dispatched', 'delivered'].map((k) => `<label>${STEP[k].label === 'Preparing' ? 'Confirmed' : STEP[k].label}<textarea name="${k}" maxlength="700">${esc(templates[k])}</textarea></label>`).join('')}<p class="muted">You can use {name}, {item}, {date}, {amount}, {address} and {tracking}. Empty a box to go back to the standard text.</p><button class="btn small primary" type="submit">Save messages</button></form>`}
+      </details>`;
+      $$('.od-tabs button').forEach((b) => (b.onclick = () => { orderTab = b.dataset.tab; draw(); }));
+      const put = (o, body) => api(`/orders/${o.id}`, { method: 'PUT', body });
+      const keep = (o, fresh) => { Object.assign(o, fresh); draw(); };
+      $$('.od').forEach((el) => {
+        const o = orders.find((x) => x.id === Number(el.dataset.id));
+        const form = $('.od-form', el);
+        const values = () => (form ? { item: form.item.value, amount: form.amount.value, phone: form.phone.value, address: form.address.value, tracking: form.tracking.value, due_at: form.due.value ? new Date(form.due.value).getTime() : null } : {});
+        $$('[data-edit]', el).forEach((b) => (b.onclick = () => { if (!editing.delete(o.id)) editing.add(o.id); draw(); }));
+        if (form) form.onsubmit = run(async (e) => { e.preventDefault(); const r = await put(o, values()); editing.delete(o.id); keep(o, r.order); toast('Order saved'); });
+        $$('[data-step]', el).forEach((b) => (b.onclick = run(async () => {
+          el.querySelectorAll('button').forEach((x) => (x.disabled = true));
+          try {
+            const r = await put(o, { ...values(), status: b.dataset.step, tell: !!b.dataset.tell }); // details still open in the form are saved too
+            unsent.delete(o.id);
+            if (r.sent === false) unsent.set(o.id, r.message);
+            editing.delete(o.id);
+            keep(o, r.order);
+            toast(r.sent ? 'Updated. The customer gets the message in a few seconds.' : r.sent === false ? 'Updated, but the customer was not told yet' : 'Order updated', r.sent === false);
+          } catch (e) { draw(); throw e; }
+        })));
+        const copy = $('[data-copy]', el);
+        if (copy) copy.onclick = run(async () => { await navigator.clipboard.writeText(unsent.get(o.id)); toast('Copied'); });
+        const hide = $('[data-hide]', el);
+        if (hide) hide.onclick = () => { unsent.delete(o.id); draw(); };
+      });
+      const tpl = $('#od-tpl');
+      if (tpl) tpl.onsubmit = run(async (e) => {
+        e.preventDefault();
+        const r = await api('/orders/templates', { method: 'PUT', body: Object.fromEntries(new FormData(tpl)) });
+        Object.assign(templates, r.templates);
+        draw(); toast('Messages saved');
+      });
+    };
+    draw();
+    if (wanted) $(`.od[data-id="${wanted}"]`)?.scrollIntoView({ block: 'center' });
   };
 
   // ---------- scheduler ----------

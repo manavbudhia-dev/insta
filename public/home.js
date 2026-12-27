@@ -637,6 +637,11 @@
     const att = [];
     if (appsInfo.waiting) att.push(['warn', `${appsInfo.waiting} post${appsInfo.waiting === 1 ? '' : 's'} waiting for your approval`, 'Written by your team.', '/team']);
     for (const r of (ownerOnly ? null : await safe(get('/api/reminders')))?.reminders.filter((x) => !x.done_at && x.due_at <= Date.now()) || []) att.push(['warn', r.title, r.note || `Due ${relDay(r.due_at)}`, '#reminders']);
+    const inbox = on('dm') && may('inbox') ? await safe(get(`/api/inbox?tz=${tz}`)) : null;
+    for (const d of inbox?.due || []) att.push(['warn', `Follow up with ${d.who}`, d.text || `Due ${relDay(d.at)}`, `/dm/#inbox/${encodeURIComponent(d.id)}`]);
+    if (inbox?.waiting) att.push(['warn', `${inbox.waiting} important chat${inbox.waiting === 1 ? '' : 's'} waiting for your reply`, 'Prices, orders, bookings, dates or contact details.', '/dm/#inbox']);
+    if (inbox?.newOrders) att.push(['warn', `${inbox.newOrders} new order${inbox.newOrders === 1 ? '' : 's'} to confirm`, 'Written from your Instagram chats.', '/dm/#orders']);
+    if (inbox?.dueOrders) att.push(['warn', `${inbox.dueOrders} order${inbox.dueOrders === 1 ? ' is' : 's are'} due by tomorrow and not ready`, 'Mark each one ready when it is done.', '/dm/#orders']);
     if (igUsed && shell && !igConnected) att.push(['warn', 'Instagram account not connected', 'DM automation and the Instagram scheduler need it.', '/dm/#overview']);
     if (on('dm') && igConnected && !shell.automationEnabled) att.push(['warn', 'Instagram automations are paused', 'Nobody gets automatic replies until you resume.', '/dm/#settings']);
     if (on('dm') && shell?.alerts) att.push(['bad', `${shell.alerts} Instagram problem${shell.alerts === 1 ? '' : 's'} in the last 24 hours`, 'Failed replies or comment checks.', '/dm/#activity']);
@@ -653,7 +658,7 @@
     if (wa?.awaiting) att.push(['warn', `${wa.awaiting} WhatsApp chat${wa.awaiting === 1 ? '' : 's'} awaiting a reply`, 'Reply within 24 hours, after that only templates are allowed.', '/whatsapp/#inbox']);
     if (liDrafts.some((p) => p.ai)) att.push(['warn', 'AI drafts are waiting for your approval', 'Review them in Auto content.', '/linkedin/auto.html']);
     // A team member cannot fix connections or settings, so they only see what they can act on.
-    if (appsInfo.member) att.splice(0, att.length, ...att.filter(([, , , href]) => /queue|#ready|#posts/.test(href)));
+    if (appsInfo.member) att.splice(0, att.length, ...att.filter(([, , , href]) => /queue|#ready|#posts|#inbox|#orders/.test(href)));
     const attRows = att.map(([lvl, t, d, href]) => `<a class="row" href="${href}"><span class="dot ${lvl}">${ic('alert')}</span><span class="txt"><b>${esc(t)}</b><span>${esc(d || '')}</span></span>${ic('arrow')}</a>`);
 
     window.dispatchEvent(new Event('hub:render'));

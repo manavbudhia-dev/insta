@@ -113,7 +113,9 @@ function allowed(m: Member, method: string, path: string): Rule {
     if (path.startsWith(`${base}/posts`)) return write(app, 'social_posts', path.slice(base.length + 6));
   }
   if (p.inbox) {
-    if (get && /^\/api\/contacts(\/\d+\/messages)?$/.test(path)) return true;
+    if (get && (path === '/api/inbox' || /^\/api\/contacts(\/\d+\/messages)?$/.test(path))) return true;
+    if (method === 'PUT' && /^\/api\/contacts\/\d+$/.test(path)) return true;
+    if ((['GET', 'POST'].includes(method) && path === '/api/orders') || (['PUT', 'DELETE'].includes(method) && /^\/api\/orders\/\d+$/.test(path))) return true;
     if (method === 'POST' && /^\/api\/contacts\/\d+\/(send|pause)$/.test(path)) return true;
   }
   if (p.automations) {
