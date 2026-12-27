@@ -129,7 +129,7 @@ function allowed(m: Member, method: string, path: string): Rule {
     if ((get && path === '/api/media') || (method === 'POST' && (path === '/api/media/refresh' || path === '/api/upload'))) return true;
   }
   if (p.telegram && method === 'POST' && path === '/api/telegram/link') return true; // their own link only
-  if (p.insights && get && /^\/api\/insights(\/instagram)?$/.test(path)) return true;
+  if (p.insights && get && /^\/api\/(insights(\/instagram)?|report)$/.test(path)) return true;
   return false;
 }
 

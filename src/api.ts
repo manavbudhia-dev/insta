@@ -5,8 +5,9 @@ import express, { type Request, type Response } from 'express';
 import multer from 'multer';
 import { currentUser } from './auth.js';
 import { find, inboxSummary, saveContact, sumUp, tzOf as inboxTz } from './smart.js';
+import { report } from './report.js';
 import { fromOwner, ordersRouter, ordersSummary } from './orders.js';
-import { postStamp, tellReview } from './team.js';
+import { postStamp, teamMember, tellReview } from './team.js';
 import sharp from 'sharp';
 import { config, PERMISSIONS } from './config.js';
 import { db, DEFAULTS, getSetting, log, opt, redact, setSetting } from './db.js';
@@ -586,6 +587,7 @@ api.get('/calendar', h(async (req) => {
 const periodOf = (v: unknown) => ([7, 30, 90].includes(Number(v)) ? Number(v) : 30);
 const tzOf = (v: unknown) => Math.max(-14 * 60, Math.min(14 * 60, Math.trunc(Number(v) || 0)));
 api.get('/insights', h((req) => automationMetrics(periodOf(req.query.days), tzOf(req.query.tz))));
+api.get('/report', h((req) => report(periodOf(req.query.days), inboxTz(req.query.tz), teamMember(req)?.perms.inbox ?? true))); // customer names only with inbox access
 api.get('/insights/instagram', h(async (req) => instagramMetrics(periodOf(req.query.days))));
 
 api.delete('/posts/:id', h((req) => {

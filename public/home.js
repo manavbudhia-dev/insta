@@ -584,13 +584,15 @@
   }
 
   // ---------- views ----------
-  const VIEWS = { '': 'overview', apps: 'apps', billing: 'billing', calendar: 'calendar', tools: 'tools', reminders: 'tools', account: 'account' };
-  const canView = { overview: () => true, apps: () => true, billing: () => !!appsInfo.managed, calendar: () => true, tools: () => !ownerOnly, account: () => true };
+  const VIEWS = { '': 'overview', apps: 'apps', billing: 'billing', calendar: 'calendar', tools: 'tools', reminders: 'tools', account: 'account', reports: 'reports' };
+  const canView = { overview: () => true, apps: () => true, billing: () => !!appsInfo.managed, calendar: () => true, tools: () => !ownerOnly, account: () => true, reports: () => canReport() };
+  const canReport = () => on('dm') && (!appsInfo.member || appsInfo.member.perms.insights);
   function showView() {
     const name = location.hash.slice(1).split('/')[0];
     const v = VIEWS[name] && canView[VIEWS[name]]() ? VIEWS[name] : 'overview';
     document.querySelectorAll('[data-view]').forEach((el) => (el.hidden = el.dataset.view !== v));
     document.querySelectorAll('[data-nav]').forEach((a) => (a.dataset.nav === v ? a.setAttribute('aria-current', 'page') : a.removeAttribute('aria-current')));
+    if (v === 'reports') window.Report.show($('#ov-reports'), api);
     if (v === 'account') showAccount().catch((e) => { $('#ov-account').innerHTML = `<p>${esc(e.message)}</p>`; });
     if (name === 'guide') { history.replaceState(null, '', '/'); openGuide(); }
     if (name === 'reminders' && v === 'tools') $('#reminders').scrollIntoView(); else scrollTo(0, 0);
@@ -857,6 +859,7 @@
     // Reminders, Telegram, LeadFinder and n8n are the owner's tools: clients and people on a trial never see them.
     ownerOnly = !!(appsInfo.managed || appsInfo.member);
     $('#reminders').hidden = $('#lf').hidden = ownerOnly;
+    $('[data-nav=reports]').hidden = !canReport();
     $('[data-nav=billing]').hidden = !appsInfo.managed;
     $('[data-nav=tools]').hidden = ownerOnly;
     if (next && /^\/(dm|scheduler|linkedin|whatsapp|facebook|reddit)\/[\w./?=&#-]*$/.test(next)) return location.replace(next);

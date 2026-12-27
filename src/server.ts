@@ -243,7 +243,7 @@ app.get('/auth/instagram/callback', async (req, res) => {
 });
 
 // Instagram API routes belong to the DM app or the Scheduler; account, status and logs are shared by both.
-const DM_API = /^\/(overview|rules|flows|media|contacts|outbox|insights$|settings|integrations)(\/|$)/;
+const DM_API = /^\/(overview|rules|flows|media|contacts|outbox|insights$|report|inbox|orders|settings|integrations)(\/|$)/;
 const SCHED_API = /^\/(posts|calendar)(\/|$)/;
 app.use('/api', requireLogin, (req, res, next) => {
   if (DM_API.test(req.path)) return locked('dm', () => true)(req, res, next);

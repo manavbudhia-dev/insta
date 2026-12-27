@@ -264,3 +264,24 @@
   .ov-guide { width: 40px; height: 40px; padding: 0; justify-content: center; border: 0; } .ov-guide span { display: none; } .ov .ov-guide svg.i { width: 22px; height: 22px; }
   .ac-card { padding: 14px; } .ac-card form .ov-btn { flex: 1 1 120px; } .ac-list > div { grid-template-columns: minmax(0, 1fr); } .ac-list .ov-link { margin-left: 4px; }
 }
+
+/* ---------- reports: one colour for every mark, numbers in text ink ---------- */
+.rp-range { display: flex; padding: 3px; border: 1px solid var(--o-line); border-radius: 10px; background: var(--o-card); }
+.rp-range button { height: 32px; padding: 0 14px; border: 0; border-radius: 7px; background: none; color: var(--o-sub); font: 600 13px var(--font); cursor: pointer; } .rp-range [aria-pressed=true] { background: var(--o-soft); color: var(--o-accent); }
+.rp-tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(165px, 1fr)); gap: 12px; }
+.rp-tile { display: grid; gap: 2px; align-content: start; padding: 14px 16px; } .rp-tile span { color: var(--o-sub); font-size: 13px; } .rp-tile b { font-size: 25px; font-weight: 700; letter-spacing: -.02em; line-height: 1.25; }
+.rp-tile small, .rp-bars small { color: var(--o-sub); font-size: 12.5px; } .rp-tile small.up { color: var(--o-ok); } .rp-tile small.down { color: var(--o-bad); }
+.rp-facts, .rp-panel { padding: 16px 18px; font-size: 14px; min-width: 0; } .rp-facts { margin-top: 12px; } .rp-facts h2, .rp-panel h2 { font-size: 16px; letter-spacing: -.015em; margin-bottom: 12px; }
+.rp-facts ul { margin: 0; padding-left: 18px; display: grid; gap: 6px; } .rp-facts a { color: var(--o-accent); font-weight: 600; }
+.rp-two { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; margin-top: 12px; }
+.rp-bars { margin: 0; padding: 0; list-style: none; display: grid; gap: 12px; } .rp-bars div { display: flex; justify-content: space-between; gap: 12px; } .rp-bars div span { min-width: 0; overflow-wrap: anywhere; } .rp-bars b { font-weight: 600; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.rp-bars i { display: block; height: 8px; margin: 5px 0 3px; } .rp-bars u, .rp-cols u { display: block; background: var(--o-accent); text-decoration: none; } .rp-bars u { height: 100%; border-radius: 0 4px 4px 0; }
+.rp-none { color: var(--o-sub); } .rp-panel .rp-bars + .rp-none { margin-top: 12px; font-size: 13px; }
+.rp-plot { position: relative; height: 180px; margin-left: 28px; touch-action: pan-y; }
+.rp-grid { position: absolute; inset: 0; display: flex; flex-direction: column; justify-content: space-between; } .rp-grid span { height: 0; border-top: 1px solid var(--o-line); } .rp-grid span { font-size: 12px; line-height: 0; color: var(--o-sub); text-indent: -26px; white-space: nowrap; }
+.rp-cols { position: absolute; inset: 0; display: flex; } .rp-cols div { flex: 1; display: flex; align-items: flex-end; justify-content: center; min-width: 0; padding: 0 1px; } .rp-cols u { width: 100%; max-width: 24px; border-radius: 4px 4px 0 0; } .rp-cols .on { background: var(--o-soft); }
+.rp-x { display: flex; margin: 6px 0 0 28px; color: var(--o-sub); font-size: 12px; } .rp-x span { flex: 1; min-width: 0; display: flex; justify-content: center; white-space: nowrap; } .rp-x span:last-child { justify-content: flex-end; }
+.rp-tip { position: absolute; top: -6px; padding: 5px 10px; border-radius: 8px; background: var(--o-text); color: var(--o-card); font-size: 12.5px; font-weight: 600; white-space: nowrap; pointer-events: none; }
+.rp-table { margin-top: 12px; font-size: 13px; } .rp-table summary { color: var(--o-sub); cursor: pointer; } .rp-table table { width: 100%; margin-top: 8px; border-collapse: collapse; } .rp-table th, .rp-table td { padding: 5px 0; border-top: 1px solid var(--o-line); text-align: left; } .rp-table th:last-child, .rp-table td:last-child { text-align: right; font-variant-numeric: tabular-nums; }
+@media (max-width: 820px) { .rp-two { grid-template-columns: minmax(0, 1fr); } }
+@media (max-width: 480px) { .rp-tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; } .rp-tile { padding: 12px; } .rp-tile b { font-size: 21px; } .rp-range button { height: 38px; } }

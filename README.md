@@ -15,7 +15,7 @@ One self-hosted platform, one login, one deploy:
 
 Sign in once with `ADMIN_PASSWORD` on the **home page** (`/`). **Overview** shows your automation
 apps, workspace activity (what needs attention, upcoming posts) and your schedulers with live numbers. **Apps** lists every
-app and **Calendar** holds the content calendar for all schedulers. You also get **Tools** (reminders, LeadFinder); clients get
+app and **Calendar** holds the content calendar for all schedulers. **Reports** shows orders, order value, most ordered items, best customers, what people ask about and reply times for 7, 30 or 90 days (`src/report.ts`; amounts are the totals written on orders, not payments). You also get **Tools** (reminders, LeadFinder); clients get
 **Billing** (their trial or plan, and what they can add). Team, Clients and Sign out are in the account menu. Pages are light unless you switch to dark:
 
 | Mini app | Address | What's in it |
