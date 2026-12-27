@@ -24,7 +24,9 @@ export const api = express.Router();
 const mediaDir = path.join(config.dataDir, 'media');
 const upload = multer({ dest: path.join(config.dataDir, 'tmp'), limits: { fileSize: 300 * 1024 * 1024, files: 20 } });
 
-class BadRequest extends Error {}
+/** Something the person can correct; the message is shown to them. */
+export class UserError extends Error {}
+const BadRequest = UserError;
 const bad = (msg: string): never => {
   throw new BadRequest(msg);
 };
@@ -483,8 +485,8 @@ function looksLikeVideo(file: string): boolean {
 const IMAGE_EXT = new Set(['.jpg', '.jpeg', '.png', '.webp', '.heic', '.heif', '.avif', '.gif', '.tiff']);
 const VIDEO_EXT = new Set(['.mp4', '.mov']);
 
-api.post('/upload', upload.array('files', 20), h(async (req) => {
-  const files = (req.files as Express.Multer.File[] | undefined) ?? [];
+/** Checks and stores uploaded files. The temporary ones are removed, whatever happens. */
+export async function saveUploads(files: { path: string; originalname: string; size: number }[]) {
   if (!files.length) {
     bad('No file received');
   }
@@ -520,7 +522,8 @@ api.post('/upload', upload.array('files', 20), h(async (req) => {
     for (const f of files) fs.rm(f.path, { force: true }, () => {});
   }
   return out;
-}));
+}
+api.post('/upload', upload.array('files', 20), h((req) => saveUploads((req.files as Express.Multer.File[] | undefined) ?? [])));
 
 const POST_TYPES = ['IMAGE', 'REELS', 'STORIES', 'CAROUSEL'];
 
@@ -541,16 +544,20 @@ function postInput(b: any) {
   return { type, media: JSON.stringify(media), caption, scheduled_at: at };
 }
 
+export function createInstagramPost(b: any, st: { status: string; created_by: number | null }): number {
+  const p = postInput(b);
+  return Number(db.prepare('INSERT INTO posts (type, caption, media, scheduled_at, created_at, status, created_by) VALUES (@type, @caption, @media, @scheduled_at, @created_at, @status, @created_by)')
+    .run({ ...p, ...st, created_at: Date.now() }).lastInsertRowid);
+}
+
 api.get('/posts', h(() =>
   db.prepare("SELECT * FROM posts ORDER BY CASE status WHEN 'scheduled' THEN 0 WHEN 'publishing' THEN 0 ELSE 1 END, CASE WHEN status IN ('scheduled','publishing') THEN scheduled_at END ASC, scheduled_at DESC LIMIT 200")
     .all().map((p: any) => ({ ...p, media: JSON.parse(p.media) }))));
 api.post('/posts', h((req) => {
-  const p = postInput(req.body ?? {});
   const st = postStamp(req, 'instagram');
-  const info = db.prepare('INSERT INTO posts (type, caption, media, scheduled_at, created_at, status, created_by) VALUES (@type, @caption, @media, @scheduled_at, @created_at, @status, @created_by)')
-    .run({ ...p, ...st, created_at: Date.now() });
-  tellReview(req, 'instagram', Number(info.lastInsertRowid), p.caption);
-  return { id: Number(info.lastInsertRowid), status: st.status };
+  const id = createInstagramPost(req.body ?? {}, st);
+  tellReview(req, 'instagram', id, String(req.body?.caption ?? ''));
+  return { id, status: st.status };
 }));
 api.put('/posts/:id', h((req) => {
   const p = postInput(req.body ?? {});

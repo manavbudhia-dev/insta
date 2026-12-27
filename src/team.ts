@@ -21,8 +21,8 @@ export const POST_APPS = ['instagram', 'facebook', 'linkedin', 'reddit'] as cons
 export type PostApp = (typeof POST_APPS)[number];
 /** Posting: 0 no access, 1 every post waits for the owner's approval, 2 posts go out by themselves. */
 export type Level = 0 | 1 | 2;
-export type Perms = Record<PostApp, Level> & { others: boolean; inbox: boolean; automations: boolean; insights: boolean };
-const EXTRAS = ['others', 'inbox', 'automations', 'insights'] as const;
+export type Perms = Record<PostApp, Level> & { others: boolean; inbox: boolean; automations: boolean; insights: boolean; telegram: boolean };
+const EXTRAS = ['others', 'inbox', 'automations', 'insights', 'telegram'] as const;
 
 db.exec(`
 CREATE TABLE IF NOT EXISTS team_members (
@@ -69,13 +69,19 @@ export function teamMember(req: Request): Member | null {
 
 /** For a new or changed post: who wrote it, and whether it goes out or waits for approval. */
 export function postStamp(req: Request, app: PostApp): { created_by: number | null; status: 'scheduled' | 'review' } {
-  const m = teamMember(req);
-  return { created_by: m?.id ?? null, status: m && m.perms[app] < 2 ? 'review' : 'scheduled' };
+  return stampFor(teamMember(req), app);
+}
+export const stampFor = (m: Member | null, app: PostApp): { created_by: number | null; status: 'scheduled' | 'review' } => ({ created_by: m?.id ?? null, status: m && m.perms[app] < 2 ? 'review' : 'scheduled' });
+export function memberById(id: number): Member | null {
+  const r = db.prepare('SELECT * FROM team_members WHERE id = ? AND active = 1').get(id) as Row | undefined;
+  return r ? toMember(r) : null;
 }
 /** Tells the owner, at most once per post every 10 minutes, that something waits for them. */
 const told = new Map<string, number>();
 export function tellReview(req: Request, app: PostApp, id: number, text: string): void {
-  const m = teamMember(req);
+  tellReviewFor(teamMember(req), app, id, text);
+}
+export function tellReviewFor(m: Member | null, app: PostApp, id: number, text: string): void {
   const key = `${app}:${id}`;
   if (!m || m.perms[app] === 2 || (told.get(key) ?? 0) > Date.now() - 600_000) return;
   for (const [k, t] of told) if (t < Date.now() - 600_000) told.delete(k);
@@ -122,6 +128,7 @@ function allowed(m: Member, method: string, path: string): Rule {
     if (/^\/api\/(rules|flows)(\/[\w-]+){0,2}$/.test(path)) return true;
     if ((get && path === '/api/media') || (method === 'POST' && (path === '/api/media/refresh' || path === '/api/upload'))) return true;
   }
+  if (p.telegram && method === 'POST' && path === '/api/telegram/link') return true; // their own link only
   if (p.insights && get && /^\/api\/insights(\/instagram)?$/.test(path)) return true;
   return false;
 }
@@ -170,6 +177,7 @@ const describe = (p: Perms): string => {
   if (p.inbox) out.push('- Instagram inbox: read and answer messages');
   if (p.automations) out.push('- Instagram automations');
   if (p.insights) out.push('- Instagram insights');
+  if (p.telegram) out.push('- Schedule posts from Telegram (connect it from your account menu)');
   return out.join('\n');
 };
 async function invite(r: Row): Promise<{ link: string; emailed: boolean; emailError: string }> {
@@ -309,6 +317,8 @@ teamRouter.post('/:id/link', wrap(async (req) => {
 teamRouter.delete('/:id', wrap((req) => {
   const r = find(req);
   signOut(r.id);
+  db.prepare('DELETE FROM tg_users WHERE member_id = ?').run(r.id);
+  db.prepare('DELETE FROM tg_codes WHERE member_id = ?').run(r.id);
   db.prepare('DELETE FROM team_members WHERE id = ?').run(r.id);
   log('info', `Team member removed: ${r.name}`);
 }));

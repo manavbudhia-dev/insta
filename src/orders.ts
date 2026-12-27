@@ -6,7 +6,7 @@
 import express, { type Request } from 'express';
 import { db, getSetting, log, redact, setSetting } from './db.js';
 import { enqueue, windowOpen } from './queue.js';
-import { find, tzOf } from './smart.js';
+import { find, zone } from './smart.js';
 
 db.exec(`
 CREATE TABLE IF NOT EXISTS orders (
@@ -61,7 +61,6 @@ function readAddress(t: string): string {
 const wantsOrder = (text: string, labels: string[]) => !labels.includes('Problem') && (labels.includes('Booking') || w('orders?|buy|purchase|chahiye|chaiye|chahie|khareed\\p{L}*|mangwan\\p{L}*|चाहिए|ऑर्डर').test(text));
 
 const openOrder = (igsid: string) => db.prepare("SELECT * FROM orders WHERE igsid = ? AND status NOT IN ('delivered','cancelled') ORDER BY id DESC LIMIT 1").get(igsid) as Order | undefined;
-const zone = () => tzOf(getSetting('tz_minutes') || 330);
 
 /** Each message a customer writes: begins an order, or fills in what the open one still lacks. */
 export function fromCustomer(igsid: string, text: string, now = Date.now()): void {

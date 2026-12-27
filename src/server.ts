@@ -18,6 +18,7 @@ import { startFlowTimer } from './flows.js';
 import { startSnapshots } from './insights.js';
 import { startPoller } from './poller.js';
 import { startQueue, stopQueue } from './queue.js';
+import { botOn, startTelegramBot, telegramRouter } from './tgbot.js';
 import { startFollowUps } from './smart.js';
 import { remindersRouter, startReminders } from './reminders.js';
 import { startScheduler } from './scheduler.js';
@@ -166,6 +167,7 @@ app.use('/api/trial', trialSignup);
 app.use('/api/trials', requireLogin, trialsRouter);
 app.use('/api/team', teamPublic);
 app.use('/api/team', requireLogin, teamRouter);
+app.use('/api/telegram', requireLogin, telegramRouter);
 // The login forms read which sign-in methods this server offers.
 app.get('/api/session', (req, res) => {
   const user = currentUser(req);
@@ -201,7 +203,7 @@ app.use('/api/leadfinder', requireLogin, leadFinderRouter);
 app.get('/api/apps', requireLogin, (req, res) => {
   const m = teamMember(req);
   const v = appsView();
-  if (m) return void res.json({ ...v, apps: memberApps(m, v.apps), clients: false, team: false, member: { name: m.name, perms: m.perms } });
+  if (m) return void res.json({ ...v, apps: memberApps(m, v.apps), clients: false, team: false, member: { name: m.name, perms: m.perms, telegram: m.perms.telegram && botOn() } });
   res.json({ ...v, clients: clientsAvailable() || trialsOpen(), team: !managed(), waiting: managed() ? 0 : waitingCount() });
 });
 app.use('/api/clients', requireLogin, clientsRouter);
@@ -293,6 +295,7 @@ const server = app.listen(config.port, () => {
   startFlowTimer();
   startReminders();
   startFollowUps();
+  startTelegramBot();
   startTrialMails();
   startTrialAlerts();
   startWebhookWatch();

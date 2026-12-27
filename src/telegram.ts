@@ -8,14 +8,14 @@ import { open, seal } from './vault.js';
 
 const TELEGRAM_API = process.env.TELEGRAM_API ?? 'https://api.telegram.org';
 
-export async function tg(token: string, method: string, body?: unknown): Promise<any> {
+export async function tg(token: string, method: string, body?: unknown, timeout = 15_000): Promise<any> {
   let res: Response;
   try {
     res = await fetch(`${TELEGRAM_API}/bot${token}/${method}`, {
       method: body ? 'POST' : 'GET',
       headers: body ? { 'Content-Type': 'application/json' } : {},
       body: body ? JSON.stringify(body) : undefined,
-      signal: AbortSignal.timeout(15_000),
+      signal: AbortSignal.timeout(timeout),
     });
   } catch (e) {
     throw new SetupError(`Could not reach Telegram: ${redact((e as Error).message)}`);
@@ -32,11 +32,14 @@ export async function findTelegramChat(rawToken: unknown) {
   const token = String(rawToken ?? '').trim() || open(getSetting('tg_token'));
   if (!validToken(token)) throw new SetupError('Paste the bot token from @BotFather (it looks like 123456789:AA…).');
   const bot = await tg(token, 'getMe');
+  // While posting from Telegram is on, the bot's messages are read there (tgbot.ts); the chat found before still stands.
+  if (getSetting('tg_posting') === 'on' && token === open(getSetting('tg_token')) && getSetting('tg_chat_id')) return { found: true, bot: bot.username as string, chatId: getSetting('tg_chat_id'), chatName: getSetting('tg_chat_name') };
   const updates = (await tg(token, 'getUpdates?limit=50&timeout=0')) as any[];
   const msg = [...updates].reverse().map((u) => u.message ?? u.channel_post ?? u.my_chat_member).find((m) => m?.chat?.id);
   setSetting('tg_token', seal(token));
   // A different bot cannot write to the old bot's chat until you message it, so forget that chat.
   if (getSetting('tg_bot') && getSetting('tg_bot') !== String(bot.username ?? '')) for (const k of ['tg_chat_id', 'tg_chat_name']) setSetting(k, '');
+  if (getSetting('tg_bot') !== String(bot.username ?? '')) setSetting('tg_offset', '0');
   setSetting('tg_bot', String(bot.username ?? ''));
   if (!msg) return { found: false, bot: bot.username as string };
   const c = msg.chat;

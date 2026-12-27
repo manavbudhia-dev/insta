@@ -505,6 +505,7 @@
     ...(person?.email || person?.name ? [{ cap: person.email || person.name }] : []),
     ...(appsInfo.team ? [{ label: appsInfo.waiting ? `Team (${appsInfo.waiting} to approve)` : 'Team', icon: 'users', onClick: () => location.assign('/team') }] : []),
     ...(appsInfo.clients ? [{ label: 'Clients', icon: 'grid', onClick: () => location.assign('/clients') }] : []),
+    ...(appsInfo.member?.telegram ? [{ label: 'Connect Telegram', icon: 'chat', onClick: async () => { try { location.assign((await api('/telegram/link', { method: 'POST', body: {} })).link); } catch (e) { toast(e.message, true); } } }] : []),
     { label: 'Sign out', icon: 'logout', onClick: signOut },
   ]);
   $('#help').onclick = () => window.open(contactHref('Help with Autopilot'), '_blank', 'noopener');

@@ -4,7 +4,7 @@
  * an outside service. The rules can miss or over-mark a chat, so the owner can always mark one by hand.
  */
 import { config } from './config.js';
-import { db, log, redact } from './db.js';
+import { db, getSetting, log, redact } from './db.js';
 import { notifyOwner } from './mail.js';
 
 {
@@ -113,6 +113,9 @@ export function sumUp(c: Contact, tz: number, now = Date.now()) {
   };
 }
 export const tzOf = (v: unknown): number => { const n = Number(v); return Number.isFinite(n) && Math.abs(n) <= 900 ? Math.round(n) : 330; };
+
+/** The zone the dashboard was last opened in; India until then. */
+export const zone = () => tzOf(getSetting('tz_minutes') || 330);
 
 /** For the home page. */
 export function inboxSummary(tz: number) {

@@ -332,6 +332,20 @@ On your own dashboard, open **Team** in the top bar and press **Add team member*
 
 They get a one-time link by email (7 days), and can later sign in with Google using the same address, or ask for a new link on the sign-in page. There is no password. Connected accounts, settings, clients, trials, reminders, WhatsApp and the Team page always stay with the owner. Changes apply at once, and pausing or removing someone signs them out. In code everything is closed to members unless `allowed()` in `src/team.ts` lists it, so a new route is owner-only by default. Client and trial instances do not have this page.
 
+### Post from Telegram
+
+Connect your bot under **Tools → Reminders → Telegram**, then switch on **Team → Post from Telegram**. Send the bot a photo or video with a caption; put the time on its own line:
+
+```
+New chocolate cake 🎂
+#cake #jalandhar
+kal 6 pm
+```
+
+It understands `kal 6 pm`, `3 jan 18:30`, `monday 10 am`, `aaj shaam 7 baje`, `in 2 hours` and `now`, and asks for whatever is missing. Posts go to Instagram unless that line names `facebook` or `linkedin`; `story` makes a story, several photos a carousel. Each reply has **Change time** and **Cancel post**; `/posts` lists what is scheduled. The bot tells the sender when a post is out, failed, approved or sent back.
+
+For a team member switch on **Telegram bot** in their access and send them the one-time **Telegram link** (or they use *Connect Telegram* in their account menu). Their posting levels apply, so posts that need approval wait on the Team page. Nobody else gets an answer from the bot. Telegram gives bots files up to 20 MB. The bot is read with `getUpdates`, so a bot that another service already reads (a Telegram Trigger in n8n) cannot be used here; make a second one.
+
 ### Sign in with Google (optional)
 
 Lets you (and anyone you allow) sign in with a Google account instead of typing `ADMIN_PASSWORD`.
