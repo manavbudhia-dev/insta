@@ -48,18 +48,28 @@ function sessionNonce(value: string | undefined): string | undefined {
   return value && checkToken('session', value) ? value.split('.')[2] : undefined;
 }
 
-export function isLoggedIn(req: Request): boolean {
+// Sessions of team members carry their id; the owner's have none.
+if (!(db.prepare('PRAGMA table_info(sessions)').all() as { name: string }[]).some((c) => c.name === 'member_id')) db.exec('ALTER TABLE sessions ADD COLUMN member_id INTEGER');
+
+function session(req: Request): { member_id: number | null } | undefined {
   const nonce = sessionNonce(readCookie(req, cookieName()));
-  if (!nonce) return false;
-  const row = db.prepare('SELECT expires_at, pw_fp FROM sessions WHERE nonce = ?').get(nonce) as { expires_at: number; pw_fp: string } | undefined;
-  return !!row && row.expires_at > Date.now() && row.pw_fp === passwordFingerprint();
+  if (!nonce) return undefined;
+  const row = db.prepare('SELECT expires_at, pw_fp, member_id FROM sessions WHERE nonce = ?').get(nonce) as { expires_at: number; pw_fp: string; member_id: number | null } | undefined;
+  return row && row.expires_at > Date.now() && row.pw_fp === passwordFingerprint() ? row : undefined;
 }
 
-export interface SessionUser { method: 'password' | 'google'; email: string | null; name: string | null; picture: string | null }
+/** The owner, or a team member on a request that teamGate (team.ts) has let through. */
+export function isLoggedIn(req: Request): boolean {
+  const s = session(req);
+  return !!s && (s.member_id === null || (req as any).teamAllowed === true);
+}
+export const sessionMemberId = (req: Request): number | null => session(req)?.member_id ?? null;
+
+export interface SessionUser { method: 'password' | 'google' | 'link'; email: string | null; name: string | null; picture: string | null }
 
 /** The signed-in dashboard user, with the Google name and profile photo when they signed in with Google. */
 export function currentUser(req: Request): SessionUser | null {
-  if (!isLoggedIn(req)) return null;
+  if (!session(req)) return null;
   const nonce = sessionNonce(readCookie(req, cookieName()));
   const r = db.prepare('SELECT email, name, picture FROM sessions WHERE nonce = ?').get(nonce) as { email: string | null; name: string | null; picture: string | null } | undefined;
   return { method: r?.email ? 'google' : 'password', email: r?.email ?? null, name: r?.name ?? null, picture: r?.picture ?? null };
@@ -124,20 +134,20 @@ export function login(req: Request, res: Response): void {
 const cleanIp = (req: Request) => (req.ip ?? 'unknown').replace(/[^\w.:%-]/g, '');
 
 /** Signs the browser in (sets the session cookie) and emails the owner a sign-in alert when email is set up. */
-export function startSession(req: Request, res: Response, who: { method: 'password' | 'google'; email?: string; name?: string; picture?: string | null }): void {
+export function startSession(req: Request, res: Response, who: { method: 'password' | 'google' | 'link'; email?: string; name?: string; picture?: string | null; member?: number }): void {
   const now = Date.now();
   const secure = isHttps() ? '; Secure' : '';
   const ttl = SESSION_DAYS * 86400_000;
   const token = makeToken('session', ttl);
-  db.prepare('INSERT INTO sessions (nonce, expires_at, pw_fp, email, name, picture) VALUES (?, ?, ?, ?, ?, ?)').run(
-    token.split('.')[2], now + ttl, passwordFingerprint(), who.email ?? null, who.name ? who.name.slice(0, 120) : null, safePicture(who.picture),
+  db.prepare('INSERT INTO sessions (nonce, expires_at, pw_fp, email, name, picture, member_id) VALUES (?, ?, ?, ?, ?, ?, ?)').run(
+    token.split('.')[2], now + ttl, passwordFingerprint(), who.email ?? null, who.name ? who.name.slice(0, 120) : null, safePicture(who.picture), who.member ?? null,
   );
   const cookie = `${cookieName()}=${token}; Path=/; HttpOnly; SameSite=Strict; Max-Age=${SESSION_DAYS * 86400}${secure}`;
   const prev = res.getHeader?.('Set-Cookie');
   res.setHeader('Set-Cookie', prev == null ? cookie : [...(Array.isArray(prev) ? prev : [String(prev)]), cookie]);
-  const how = who.method === 'google' ? `Google (${who.email})` : 'password';
-  log('info', `Dashboard sign-in with ${how} from ${cleanIp(req)}`);
-  if (config.signinAlerts) {
+  const how = who.method === 'google' ? `Google (${who.email})` : who.method === 'link' ? `an emailed link (${who.email})` : 'password';
+  log('info', `${who.member ? 'Team' : 'Dashboard'} sign-in with ${how} from ${cleanIp(req)}`);
+  if (config.signinAlerts && !who.member) {
     const agent = String(req.headers?.['user-agent'] ?? 'unknown').slice(0, 200);
     void notifyOwner(
       `New sign-in to ${new URL(config.baseUrl).host}`,

@@ -192,6 +192,26 @@ test('while trials are open, other Google accounts get their own trial and never
   }
 });
 
+test('a team member signs in with Google as a member, not as the owner; paused, they are refused', async () => {
+  const lr = await fetch(APP + '/api/login', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ password: 'correct-horse-battery' }) });
+  const own = { 'Content-Type': 'application/json', cookie: cookiesOf(lr)[0] };
+  const add = (email: string) => fetch(APP + '/api/team', { method: 'POST', headers: own, body: JSON.stringify({ name: 'Priya', email, perms: { instagram: 1 } }) });
+  assert.equal((await add('someone@zealcoder.in')).status, 400, 'an owner address cannot be a member');
+  const made = await (await add('priya@example.com')).json();
+  const signIn = async () => {
+    const { to, cookie } = await begin();
+    idClaims = claimsFor(to, 'Priya@example.com', { name: 'Priya' });
+    return callback(to, cookie);
+  };
+  const cookie = cookiesOf(await signIn()).find((c) => c.startsWith('sid=') && c.length > 4)!;
+  const status = async (p: string) => (await fetch(APP + p, { headers: { cookie } })).status;
+  assert.equal((await (await fetch(APP + '/api/session', { headers: { cookie } })).json()).loggedIn, true);
+  assert.deepEqual([await status('/api/posts'), await status('/api/settings'), await status('/api/team')], [200, 403, 403]);
+  await fetch(`${APP}/api/team/${made.members[0].id}`, { method: 'PUT', headers: own, body: JSON.stringify({ active: false }) });
+  assert.equal(await status('/api/posts'), 401);
+  assert.ok(!cookiesOf(await signIn()).some((c) => c.startsWith('sid=') && c.length > 4));
+});
+
 test('forged state, missing cookie, wrong audience, wrong nonce and unverified email are all refused', async () => {
   const bad = async (r: Response) => {
     assert.equal(r.status, 302);

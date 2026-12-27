@@ -429,10 +429,11 @@ function go(n){
  if(n>0&&!ok0())return;if(n>1&&!ok1())return;step=n;
  document.querySelectorAll(".pane").forEach((p,i)=>p.hidden=i!=n);
  document.querySelectorAll(".step").forEach((s,i)=>i==n?s.setAttribute("aria-current","step"):s.removeAttribute("aria-current"));
- const own=editing&&editing.status!=="draft",L=[own?["left","Cancel"]:["doc","Save draft"],["left","Back"],["left","Back"]],R=[["cal","Choose time",1],["doc","Review",1],["send",own?"Save changes":"Schedule post",0]];
+ const own=editing&&editing.status!=="draft",L=[own?["left","Cancel"]:["doc","Save draft"],["left","Back"],["left","Back"]],R=[["cal","Choose time",1],["doc","Review",1],["send",REVIEW?"Send for approval":own?"Save changes":"Schedule post",0]];
  $("bk").innerHTML=`<svg class="i"><use href="#${L[n][0]}"/></svg>${L[n][1]}`;
  $("nx").innerHTML=`<svg class="i"><use href="#${R[n][0]}"/></svg>${R[n][1]}${R[n][2]?`<svg class="i"><use href="#arrow"/></svg>`:""}`;
  if(n==2)renderReview()}
+let REVIEW=false; /* a team member whose posts wait for approval */
 const kinds=["text","image","video","poll"];
 function payload(draft){
  const t=kinds[fmt],q=$("tx").value.trim();
@@ -443,10 +444,10 @@ async function publish(){
  if(!ok0()||!ok1())return;const b=$("nx");b.disabled=true;
  try{
   if(editing){await api("/linkedin/api/posts/"+editing.id,{method:"PUT",body:payload(false)});
-   toast(editing.status=="draft"?"Post scheduled for "+when().toLocaleString("en-US",full):"Changes saved");
+   toast(REVIEW?"Sent for approval":editing.status=="draft"?"Post scheduled for "+when().toLocaleString("en-US",full):"Changes saved");
    setTimeout(()=>location.href="/linkedin/queue.html",700);return}
   await api("/linkedin/api/posts",{method:"POST",body:payload(false)});
-  toast("Post scheduled for "+when().toLocaleString("en-US",full));
+  toast(REVIEW?"Sent for approval":"Post scheduled for "+when().toLocaleString("en-US",full));
   sel=$("dt").value;wk=mon(when());$("tx").value="";M.img=[];M.vid=null;M.opts=["",""];$("tx").oninput();setFmt(0);go(0);await loadPosts()}
  catch(e){toast(e.message)}b.disabled=false}
 $("bk").onclick=()=>step?go(step-1):(editing&&editing.status!=="draft"?location.href="/linkedin/queue.html":saveDraft());
@@ -482,7 +483,7 @@ async function saveDraft(){
 async function startEdit(){
  try{
   const p=(await api("/linkedin/api/posts")).find(x=>String(x.id)===EDIT);
-  if(!p||!["draft","scheduled","failed"].includes(p.status)){toast("That post can’t be edited.");return}
+  if(!p||!["draft","scheduled","failed","review"].includes(p.status)){toast("That post can’t be edited.");return}
   editing=p;let items=[];try{items=JSON.parse(p.media_json||"[]")}catch{}
   if($("as").querySelector(`option[value="${p.account_id}"]`))$("as").value=String(p.account_id);
   $("tx").value=p.text;
@@ -491,7 +492,7 @@ async function startEdit(){
   if(p.type=="poll"){let pj={};try{pj=JSON.parse(p.poll_json||"{}")}catch{}
    M.opts=(pj.options||[]).slice(0,4);while(M.opts.length<2)M.opts.push("");M.dur=Object.keys(DUR).find(k=>DUR[k]==pj.duration)||"3 days"}
   setFmt(Math.max(0,kinds.indexOf(p.type)));$("tx").oninput();
-  if(p.status=="scheduled"&&p.when_at>Date.now()){const d=new Date(p.when_at);setWhen(d,P(d.getHours())+":"+P(d.getMinutes()))}
+  if((p.status=="scheduled"||p.status=="review")&&p.when_at>Date.now()){const d=new Date(p.when_at);setWhen(d,P(d.getHours())+":"+P(d.getMinutes()))}
   document.querySelector(".card h2").textContent=p.status=="draft"?"Continue your draft":"Edit post";
   document.querySelector(".card .sub").textContent=p.status=="failed"?"Fix the post and choose a new time to try again":"Update your post and save the changes";
   go(0)}catch(e){toast(e.message)}}
@@ -499,7 +500,7 @@ document.querySelector(".signout").onclick=async()=>{const r=await api("/linkedi
 setWhen(add(thisMon,4),"10:00");renderMedia();
 {const q=new URLSearchParams(location.search).get("date");if(/^\d{4}-\d{2}-\d{2}$/.test(q||"")){const d=new Date(q+"T00:00");if(!isNaN(d)&&d>=new Date(new Date().toDateString()))setWhen(d,"10:00");else if(!isNaN(d)){sel=q;wk=mon(d);renderWeek()}}}
 try{localStorage.removeItem("ap_draft")}catch{}
-(async()=>{try{const[me,acc,st]=await Promise.all([api("/linkedin/api/me"),api("/linkedin/api/accounts"),api("/linkedin/api/status").catch(()=>null)]);
+(async()=>{try{const[me,acc,st]=await Promise.all([api("/linkedin/api/me"),api("/linkedin/api/accounts"),api("/linkedin/api/status").catch(()=>null)]);REVIEW=!!me.review;if(step==2)go(2);
  document.querySelector(".user span").textContent=me.name+(me.role=="admin"?" (admin)":"");
  $("as").innerHTML=acc.map(a=>`<option value="${a.id}"></option>`).join("")||`<option value="">No accounts connected</option>`;
  acc.forEach((a,i)=>$("as").options[i].textContent=a.name+" ("+a.kind+")");

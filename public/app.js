@@ -293,17 +293,16 @@
         <button class="icon-btn" id="bell" type="button" aria-label="Notifications">${ic('bell')}${chrome?.alerts ? '<i class="dot-alert"></i>' : ''}</button>
         <button class="avatar" id="me" data-pop type="button" aria-label="Account menu" title="${esc(chrome?.user?.email || '')}">${photo ? `<img src="${esc(photo)}" alt="" referrerpolicy="no-referrer">` : esc(initial)}</button>
       </div>`;
-    $('#acct').onclick = (e) => accountMenu(e.currentTarget);
-    $('#bell').onclick = run(showAlerts);
+    if (MEMBER) { $('#acct').disabled = true; $('#bell').remove(); }
+    else { $('#acct').onclick = (e) => accountMenu(e.currentTarget); $('#bell').onclick = run(showAlerts); }
     $('#me').onclick = (e) => popover(e.currentTarget, [
-      { icon: 'settings', label: 'Settings', onClick: () => (location.hash = '#settings') },
-      '-',
+      ...(MEMBER ? [] : [{ icon: 'settings', label: 'Settings', onClick: () => (location.hash = '#settings') }, '-']),
       { icon: 'logout', label: 'Sign out', onClick: signOut },
     ]);
   }
 
   function renderLimit() {
-    if (MODE !== 'dm') { $('#limit').innerHTML = ''; return; } // the hourly reply limit belongs to DM automation
+    if (MODE !== 'dm' || MEMBER) { $('#limit').innerHTML = ''; return; } // the hourly reply limit belongs to DM automation
     const l = chrome?.limit || { used: 0, max: 0 };
     const pct = l.max ? Math.min(100, Math.round((l.used / l.max) * 100)) : 0;
     $('#limit').innerHTML = `
@@ -316,7 +315,7 @@
   }
 
   function renderBanner() {
-    $('#banner').innerHTML = MODE === 'dm' && chrome && !chrome.automationEnabled
+    $('#banner').innerHTML = MODE === 'dm' && !MEMBER && chrome && !chrome.automationEnabled
       ? `<div class="banner">${ic('pause')}<span>All automations are paused. Nobody will receive automatic replies until you resume.</span><button class="btn small" id="resume" type="button">Resume</button></div>` : '';
     const b = $('#resume');
     if (b) b.onclick = run(() => setPaused(false));
@@ -436,11 +435,25 @@
   setInterval(() => { if (!$('#app').hidden && visible()) refreshChrome(); }, 60000);
   document.addEventListener('visibilitychange', () => { if (visible() && !$('#app').hidden) refreshChrome(); });
 
+  let MEMBER = null; // a team member's name and permissions
   let CLIENT = false; // a client's (or trial) workspace: no owner tooling, no Meta app or server setup
   async function start() {
     const s = await fetch('/api/session').then((r) => r.json());
     if (!s.loggedIn) return showLogin();
-    CLIENT = !!(await api('/apps').catch(() => null))?.managed;
+    const info = await api('/apps').catch(() => null);
+    CLIENT = !!info?.managed;
+    MEMBER = info?.member || null;
+    if (MEMBER) {
+      // A team member sees only the pages they may use.
+      const p = MEMBER.perms;
+      const can = { inbox: p.inbox, rules: p.automations, flows: p.automations, flow: p.automations, insights: p.insights, posts: p.instagram };
+      for (const a of [APP, OTHER]) a.views = a.views.filter((v) => can[v]);
+      if (!APP.views.length) return location.replace('/');
+      if (!APP.views.includes(APP.home)) APP.home = APP.views[0];
+      $('#brand').href = `#${APP.home}`;
+      for (const a of $$('#nav a[data-view]')) if (!APP.views.includes(a.dataset.view)) a.remove(); else delete a.dataset.more;
+      $('#nav-more')?.remove();
+    }
     if (CLIENT) PAGES.settings.sub = 'Safety limits and how comments are collected.';
     $('#login').hidden = true;
     $('#app').hidden = false;
@@ -1302,9 +1315,10 @@
       if (mode === 'later' && when < Date.now() - 60000 && !confirm('That time has already passed, so the post will go out right away. Continue?')) return;
       const body = { type, caption: type === 'STORIES' ? '' : f.caption.value, media, scheduled_at: when };
       $('#save', box).disabled = true;
-      try { await api(post ? `/posts/${post.id}` : '/posts', { method: post ? 'PUT' : 'POST', body }); } finally { $('#save', box).disabled = false; }
+      let saved;
+      try { saved = await api(post ? `/posts/${post.id}` : '/posts', { method: post ? 'PUT' : 'POST', body }); } finally { $('#save', box).disabled = false; }
       closeModal();
-      toast(mode === 'now' ? 'Publishing now' : post ? 'Post updated' : 'Post scheduled');
+      toast(saved.status === 'review' ? 'Sent for approval' : mode === 'now' ? 'Publishing now' : post ? 'Post updated' : 'Post scheduled');
       route();
     });
   }

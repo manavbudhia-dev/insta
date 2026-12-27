@@ -320,6 +320,15 @@ Activity at most once an hour.
 
 ---
 
+### Your team (Team page)
+
+On your own dashboard, open **Team** in the top bar and press **Add team member**. For each person choose:
+
+- **Posting**, per app (Instagram, Facebook, LinkedIn, Reddit): *No access*, *Needs my approval* (posts wait on the Team page until you approve them or send them back with a note) or *Can publish*.
+- **Also allow**: change other people's posts, the Instagram inbox, Instagram automations, Instagram insights.
+
+They get a one-time link by email (7 days), and can later sign in with Google using the same address, or ask for a new link on the sign-in page. There is no password. Connected accounts, settings, clients, trials, reminders, WhatsApp and the Team page always stay with the owner. Changes apply at once, and pausing or removing someone signs them out. In code everything is closed to members unless `allowed()` in `src/team.ts` lists it, so a new route is owner-only by default. Client and trial instances do not have this page.
+
 ### Sign in with Google (optional)
 
 Lets you (and anyone you allow) sign in with a Google account instead of typing `ADMIN_PASSWORD`.

@@ -12,6 +12,7 @@ import { checkToken, makeToken, safePicture, startSession } from './auth.js';
 import { config, googleConfigured } from './config.js';
 import { log, redact } from './db.js';
 import { notifyOwner } from './mail.js';
+import { joined, memberByEmail } from './team.js';
 import { trialGoogle } from './trials.js';
 
 const STATE_COOKIE = 'g_oauth';
@@ -24,7 +25,7 @@ export const redirectUri = () => `${config.baseUrl}${COOKIE_PATH}/callback`;
 /** Where to land after signing in: same-site app paths only, never another host. */
 export function safeNext(v: unknown): string {
   const s = String(v ?? '');
-  return /^\/(dm|scheduler|linkedin|whatsapp|locked|clients|trial)(\/[\w./?=&#-]*)?$/.test(s) && !s.startsWith('//') ? s : '/';
+  return /^\/(dm|scheduler|linkedin|whatsapp|locked|clients|team|trial)(\/[\w./?=&#-]*)?$/.test(s) && !s.startsWith('//') ? s : '/';
 }
 
 /** Exact address match, or a domain entry written as "@example.com". */
@@ -132,6 +133,13 @@ googleRouter.get('/callback', async (req: Request, res: Response) => {
     if (!email || c.email_verified !== true) return fail('Your Google account has no verified email address.');
 
     const name = typeof c.name === 'string' ? c.name.trim() : typeof c.given_name === 'string' ? c.given_name.trim() : '';
+    const member = emailAllowed(email) ? undefined : memberByEmail(email);
+    if (member) {
+      joined(member.id);
+      startSession(req, res, { method: 'google', email, name: name || member.name, picture: safePicture(c.picture), member: member.id });
+      const next = safeNext(saved.next);
+      return res.redirect(next === '/trial' ? '/' : next);
+    }
     if (!emailAllowed(email) || saved.next === '/trial') {
       const to = await trialGoogle(req, res, email, name);
       if (to) return res.redirect(to);

@@ -96,3 +96,29 @@ details.trial-step { display: block; }
 .trial-card #or { margin-top: 16px; }
 .trial-card #or + form { margin-top: 12px; }
 #login-trial a { color: var(--accent-2); }
+
+/* Team page */
+#list .cl-grid, #waiting, .tm-form, .tm-invite { margin-bottom: 18px; }
+.tm { display: flex; align-items: flex-start; justify-content: space-between; gap: 14px 24px; flex-wrap: wrap; }
+.tm h3 { margin: 0; font-size: 16px; } .tm p { margin: 4px 0 0; overflow-wrap: anywhere; }
+.tm-who { flex: 1 1 280px; min-width: 0; }
+.tm-can { margin: 10px 0 0; padding-left: 18px; font-size: 13.5px; display: grid; gap: 4px; }
+.tm-acts { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+.tm-form form { display: grid; gap: 18px; max-width: 640px; } .tm-form h2 { margin: 0; }
+.tm-two { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 14px; }
+.tm-two label { display: grid; gap: 6px; font-weight: 600; font-size: 13px; }
+.tm-form input:not([type=checkbox]), .tm-form select, .tm-link input { height: 42px; width: 100%; border-radius: 11px; border: 1px solid var(--line-2); background: var(--bg); color: var(--text); padding: 0 12px; font: 14px var(--font); }
+.tm-presets { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.tm-form fieldset { border: 0; padding: 0; margin: 0; display: grid; gap: 10px; } .tm-form legend { font-weight: 700; margin-bottom: 10px; padding: 0; }
+.tm-row { display: flex; align-items: center; justify-content: space-between; gap: 14px; } .tm-row select { width: 210px; }
+.tm-check { display: flex; gap: 10px; align-items: flex-start; cursor: pointer; } .tm-check input { margin-top: 3px; width: 17px; height: 17px; accent-color: var(--accent); flex: none; }
+.tm-check span { display: grid; gap: 2px; font-size: 14px; } .tm-check small { font-size: 12.5px; }
+.tm-invite { display: grid; gap: 12px; } .tm-invite p { margin: 4px 0 0; }
+.tm-link { display: flex; gap: 8px; flex-wrap: wrap; } .tm-link input { flex: 1 1 260px; }
+.tm-post { display: flex; gap: 14px; align-items: flex-start; flex-wrap: wrap; padding: 14px 0; border-top: 1px solid var(--line); }
+.tm-post img, .tm-post video { width: 72px; height: 72px; object-fit: cover; border-radius: 10px; background: var(--raise); }
+.tm-txt { flex: 1 1 260px; min-width: 0; } .tm-txt p { margin: 0 0 6px; }
+.tm-body { white-space: pre-wrap; overflow-wrap: anywhere; max-height: 180px; overflow: auto; }
+#login-team form, #login-team-form { display: flex; gap: 8px; margin-top: 10px; }
+#login-team input { flex: 1; min-width: 0; height: 38px; border-radius: 10px; border: 1px solid var(--line-2); background: var(--bg); color: var(--text); padding: 0 10px; font: 14px var(--font); }
+#login-team summary { cursor: pointer; }

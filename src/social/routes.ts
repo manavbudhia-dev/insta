@@ -4,6 +4,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import express, { type Request, type Response } from 'express';
 import { checkToken, isLoggedIn, makeToken } from '../auth.js';
+import { postStamp, teamMember, tellReview } from '../team.js';
 import { config } from '../config.js';
 import { db, log, redact, setSetting } from '../db.js';
 import { alertRecipients, mailConfigured } from '../mail.js';
@@ -141,8 +142,8 @@ export function createSocialApp(platform: Platform): express.Router {
   api.use((req, res, next) => (isLoggedIn(req) ? next() : void res.status(401).json({ error: 'Not signed in' })));
   api.use(express.json({ limit: '1mb' }));
 
-  api.get('/state', h(() => ({
-    platform, name,
+  api.get('/state', h((req) => ({
+    platform, name, member: !!teamMember(req), review: postStamp(req, platform).status === 'review',
     accounts: accountsOf(platform).map((a) => ({ id: a.id, name: a.name, picture: a.picture, error: a.error })),
     email: mailConfigured() && alertRecipients().length > 0,
     ...(platform === 'facebook'
@@ -186,7 +187,7 @@ export function createSocialApp(platform: Platform): express.Router {
 
   // ---------- posts ----------
   api.get('/posts', h(() => [
-    ...db.prepare(`${SELECT} WHERE p.platform = ? AND p.status IN ('scheduled','publishing','ready') ORDER BY p.scheduled_at`).all(platform) as any[],
+    ...db.prepare(`${SELECT} WHERE p.platform = ? AND p.status IN ('scheduled','publishing','ready','review') ORDER BY p.scheduled_at`).all(platform) as any[],
     ...db.prepare(`${SELECT} WHERE p.platform = ? AND p.status IN ('published','failed') ORDER BY p.scheduled_at DESC LIMIT 100`).all(platform) as any[],
   ].map(view)));
   api.get('/calendar', h((req) => {
@@ -197,21 +198,23 @@ export function createSocialApp(platform: Platform): express.Router {
   }));
   api.post('/posts', h((req) => {
     const p = input(platform, req.body ?? {});
-    const info = db.prepare(`INSERT INTO social_posts (platform, account_id, subreddit, type, title, text, link, media, flair_id, flair_text, nsfw, scheduled_at, next_attempt_at, created_at)
-      VALUES (@platform, @account_id, @subreddit, @type, @title, @text, @link, @media, @flair_id, @flair_text, @nsfw, @scheduled_at, @scheduled_at, @now)`).run({ ...p, now: Date.now() });
+    const info = db.prepare(`INSERT INTO social_posts (platform, account_id, subreddit, type, title, text, link, media, flair_id, flair_text, nsfw, scheduled_at, next_attempt_at, created_at, status, created_by)
+      VALUES (@platform, @account_id, @subreddit, @type, @title, @text, @link, @media, @flair_id, @flair_text, @nsfw, @scheduled_at, @scheduled_at, @now, @status, @created_by)`).run({ ...p, ...postStamp(req, platform), now: Date.now() });
+    tellReview(req, platform, Number(info.lastInsertRowid), p.title || p.text || p.link);
     return { id: Number(info.lastInsertRowid) };
   }));
-  const EDITABLE = "status IN ('scheduled','failed','ready')";
+  const EDITABLE = "status IN ('scheduled','failed','ready','review')";
   api.put('/posts/:id', h((req) => {
     const p = input(platform, req.body ?? {});
     const info = db.prepare(`UPDATE social_posts SET account_id=@account_id, subreddit=@subreddit, type=@type, title=@title, text=@text, link=@link, media=@media, flair_id=@flair_id, flair_text=@flair_text,
-      nsfw=@nsfw, scheduled_at=@scheduled_at, next_attempt_at=@scheduled_at, status='scheduled', attempts=0, error=NULL, ext_id=NULL, permalink=NULL, published_at=NULL WHERE id=@id AND platform=@platform AND ${EDITABLE}`).run({ ...p, id: Number(req.params.id) });
+      nsfw=@nsfw, scheduled_at=@scheduled_at, next_attempt_at=@scheduled_at, status=@status, review_note=NULL, attempts=0, error=NULL, ext_id=NULL, permalink=NULL, published_at=NULL WHERE id=@id AND platform=@platform AND ${EDITABLE}`).run({ ...p, status: postStamp(req, platform).status, id: Number(req.params.id) });
     if (!info.changes) bad('This post can no longer be edited');
+    tellReview(req, platform, Number(req.params.id), p.title || p.text || p.link);
   }));
   api.post('/posts/:id/reschedule', h((req) => {
     const at = Number(req.body?.scheduled_at);
     if (!Number.isFinite(at) || at < Date.now() - 60_000) bad('Pick a time in the future');
-    const info = db.prepare(`UPDATE social_posts SET scheduled_at=?, next_attempt_at=?, status='scheduled', attempts=0, error=NULL WHERE id=? AND platform=? AND ${EDITABLE}`).run(at, at, Number(req.params.id), platform);
+    const info = db.prepare(`UPDATE social_posts SET scheduled_at=?, next_attempt_at=?, status=CASE WHEN status='review' THEN 'review' ELSE ? END, attempts=0, error=CASE WHEN status='review' THEN error ELSE NULL END WHERE id=? AND platform=? AND ${EDITABLE}`).run(at, at, postStamp(req, platform).status, Number(req.params.id), platform);
     if (!info.changes) bad('This post can no longer be moved');
   }));
   if (platform === 'reddit') {
