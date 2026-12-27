@@ -4,7 +4,7 @@ import express from 'express';
 import { assertConfig, config, googleConfigured } from './config.js';
 import { api } from './api.js';
 import { APPS, appEnabled, appsView, controlRouter, lastActivity, managed, type AppId } from './apps.js';
-import { clientsAvailable, clientsRouter } from './clients.js';
+import { clientCallback, clientsAvailable, clientsRouter } from './clients.js';
 import { checkToken, currentUser, endSession, isLoggedIn, login, logout, makeToken, passwordLoginEnabled, requireLogin, startSession } from './auth.js';
 import { googleRouter } from './google.js';
 import { leadFinderRouter } from './leadsync.js';
@@ -194,12 +194,20 @@ app.get('/auth/instagram', requireLogin, (_req, res) => {
     res.status(400).send('Set META_APP_ID, META_APP_SECRET and META_CONFIG_ID in .env first.');
     return;
   }
-  res.redirect(authorizeUrl(makeToken('oauth', 10 * 60_000)));
+  // Also pinned to this browser, so nobody can be sent a login link that connects their account to someone else's dashboard.
+  const token = makeToken('oauth', 10 * 60_000);
+  res.setHeader('Set-Cookie', `ig_oauth=${token}; Path=/auth/instagram; HttpOnly; SameSite=Lax; Max-Age=600${config.baseUrl.startsWith('https://') ? '; Secure' : ''}`);
+  res.redirect(authorizeUrl(managed() ? `${new URL(config.baseUrl).host}~${token}` : token));
 });
 app.get('/auth/instagram/callback', async (req, res) => {
+  const state = String(req.query.state ?? '');
+  const onward = clientCallback(state, req.originalUrl.split('?')[1] ?? '');
+  if (onward) return res.redirect(onward);
   const fail = (msg: string) => res.redirect(`/dm/?error=${encodeURIComponent(msg)}`);
   if (req.query.error) return fail(String(req.query.error_description ?? req.query.error));
-  if (!checkToken('oauth', String(req.query.state ?? ''))) return fail('Login link expired — please try connecting again');
+  const token = state.slice(state.indexOf('~') + 1);
+  const cookie = /(?:^|;\s*)ig_oauth=([^;]+)/.exec(req.headers.cookie ?? '')?.[1];
+  if (cookie !== token || !checkToken('oauth', token)) return fail('Login link expired — please try connecting again');
   try {
     await exchangeCode(String(req.query.code ?? ''));
     res.redirect('/dm/?connected=1');

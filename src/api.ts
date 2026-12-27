@@ -10,7 +10,7 @@ import { db, DEFAULTS, getSetting, log, opt, redact, setSetting } from './db.js'
 import { clip, parseRule } from './engine.js';
 import { getFlow, GraphError, sanitizeGraph, validateGraph, type Graph } from './flows.js';
 import { automationMetrics, calendar, instagramMetrics } from './insights.js';
-import { accounts, connected, disconnect, ensureWebhooks, IgError, saveToken, selectAccount, webhookState } from './instagram.js';
+import { accounts, connected, disconnect, ensureWebhooks, IgError, redirectUri, saveToken, selectAccount, webhookState } from './instagram.js';
 import { pollOnce } from './poller.js';
 import { enqueue, windowOpen } from './queue.js';
 import { deliverNow, HOOK_EVENTS, hookConfig, newSecret, saveHookConfig } from './outhook.js';
@@ -61,7 +61,7 @@ api.get('/status', h(() => {
       verifyToken: !!config.webhookVerifyToken,
       https: config.baseUrl.startsWith('https://'),
       webhookUrl: config.webhookCallbackUrl,
-      redirectUri: `${config.baseUrl}/auth/instagram/callback`,
+      redirectUri: redirectUri(),
       privacyUrl: `${config.baseUrl}/privacy`,
     },
     account: connected()

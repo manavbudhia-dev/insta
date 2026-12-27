@@ -131,8 +131,9 @@ export const ig = {
 
 // ---------- login ----------
 
+/** Client instances use the main instance's address: it is the one registered with Meta, and it passes the login on. */
 export function redirectUri(): string {
-  return `${config.baseUrl}/auth/instagram/callback`;
+  return `${(process.env.CONTROL_SECRET && getSetting('main_url')) || config.baseUrl}/auth/instagram/callback`;
 }
 
 /** The Unified Login dialog. `prompt=login` always offers both the Instagram and Facebook options. */

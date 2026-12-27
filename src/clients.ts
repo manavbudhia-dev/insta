@@ -6,6 +6,7 @@
 import fs from 'node:fs';
 import express from 'express';
 import { APPS, managed, type AppId } from './apps.js';
+import { config } from './config.js';
 import { getSetting, log, setSetting } from './db.js';
 
 export interface Client { name: string; url: string; internal: string; ig: string; secret: string }
@@ -47,13 +48,23 @@ export function ownerUpsell(): { message: string; contact: string } {
 async function call(c: Client, method: 'GET' | 'PUT' | 'POST', path: string, body?: unknown): Promise<any> {
   const res = await fetch(`${c.internal}/internal${path}`, {
     method,
-    headers: { 'X-Control-Secret': c.secret, ...(body ? { 'Content-Type': 'application/json' } : {}) },
+    headers: { 'X-Control-Secret': c.secret, 'X-Main-Url': config.baseUrl, ...(body ? { 'Content-Type': 'application/json' } : {}) },
     body: body ? JSON.stringify(body) : undefined,
     signal: AbortSignal.timeout(Number(process.env.CLIENT_CALL_TIMEOUT_MS ?? 5000)),
   });
   const json: any = await res.json().catch(() => ({}));
   if (!res.ok) throw new Error(res.status === 404 ? 'the instance refused the control key (run scripts/client.sh sync on the server)' : json.error || `HTTP ${res.status}`);
   return json;
+}
+
+/**
+ * Meta only accepts redirect addresses that are registered one by one, so every client's Instagram login comes back to
+ * this main instance, which sends it on. Only to a known client: the state starts with its host name.
+ */
+export function clientCallback(state: string, query: string): string | null {
+  const host = /^([a-z0-9.:-]+)~/i.exec(state)?.[1].toLowerCase();
+  const c = host && !managed() ? clients().find((x) => new URL(x.url).host.toLowerCase() === host) : undefined;
+  return c ? `${c.url.replace(/\/+$/, '')}/auth/instagram/callback?${query}` : null;
 }
 
 /** One client's switches, account and trial, straight from its instance. */

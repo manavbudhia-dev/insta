@@ -389,4 +389,6 @@ export function startTrialAlerts(): void {
   const tick = () => void checkTrials().catch((e) => log('error', `Trial alerts: ${redact((e as Error).message)}`));
   setInterval(tick, Number(process.env.TRIAL_TICK_MS ?? 30 * 60_000)).unref();
   tick();
+  // After a deploy the clients start together with this instance, so the first round can miss them.
+  setTimeout(tick, 60_000).unref();
 }

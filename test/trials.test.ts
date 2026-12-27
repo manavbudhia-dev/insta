@@ -17,7 +17,7 @@ const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'ia-trial-'));
 const mainDir = path.join(tmp, 'main');
 const clientDir = path.join(tmp, 'client');
 const clientsFile = path.join(tmp, 'clients.json');
-fs.writeFileSync(clientsFile, JSON.stringify([{ name: 'oldbakery', url: 'https://oldbakery.zealcoder.in', internal: CLIENT, ig: 'oldbakery', secret: SECRET }]));
+fs.writeFileSync(clientsFile, JSON.stringify([{ name: 'oldbakery', url: CLIENT, internal: CLIENT, ig: 'oldbakery', secret: SECRET }]));
 
 const mails: any[] = [];
 const resend = http.createServer((req, res) => {
@@ -26,7 +26,7 @@ const resend = http.createServer((req, res) => {
   req.on('end', () => { mails.push(JSON.parse(b)); res.setHeader('Content-Type', 'application/json'); res.end('{"id":"m1"}'); });
 });
 const env = (url: string, extra: Record<string, string>) => ({
-  ...process.env, PORT: new URL(url).port, BASE_URL: url, ADMIN_PASSWORD: 'correct-horse-battery', SESSION_SECRET: 's'.repeat(32), META_APP_SECRET: 'x'.repeat(20),
+  ...process.env, META_APP_ID: '1', META_CONFIG_ID: '2', PORT: new URL(url).port, BASE_URL: url, ADMIN_PASSWORD: 'correct-horse-battery', SESSION_SECRET: 's'.repeat(32), META_APP_SECRET: 'x'.repeat(20),
   GRAPH_BASE: 'http://127.0.0.1:1', RESEND_API_KEY: 're_test', MAIL_FROM: 'Autopilot <a@zealcoder.in>', RESEND_BASE: 'http://127.0.0.1:34853', SIGNIN_ALERTS: 'false', TRIAL_TICK_MS: '200', ...extra,
 });
 const mainEnv = env(MAIN, { DATA_DIR: mainDir, CLIENTS_FILE: clientsFile, ALERT_EMAIL: 'owner@zealcoder.in', TRIAL_MAX_ACTIVE: '3', EMAIL_DNS_CHECK: '0' });
@@ -200,6 +200,24 @@ test('a trial instance starts with 14 days and only the trial tools', async () =
   assert.equal(a.upsell.contact, 'hello@zealcoder.in');
   assert.equal((await call(CLIENT, cc, 'PUT', '/internal/trial', { permanent: true })).status, 404, 'the client cannot change it');
   assert.equal((await call(MAIN, mc, 'GET', '/api/apps')).json.trial, null);
+});
+
+test('Instagram login on a client goes through the main instance and stays in one browser', async () => {
+  const start = await call(CLIENT, cc, 'GET', '/auth/instagram');
+  const to = new URL(start.res.headers.get('location')!);
+  assert.equal(to.searchParams.get('redirect_uri'), `${MAIN}/auth/instagram/callback`, 'the one address registered with Meta');
+  const state = to.searchParams.get('state')!;
+  const cookie = start.res.headers.get('set-cookie')!.split(';')[0];
+  assert.match(state, /^127\.0\.0\.1:34852~oauth\./);
+  const back = await call(MAIN, '', 'GET', `/auth/instagram/callback?code=C%2F1&state=${encodeURIComponent(state)}`);
+  const on = back.res.headers.get('location')!;
+  assert.equal(on, `${CLIENT}/auth/instagram/callback?code=C%2F1&state=${encodeURIComponent(state)}`);
+  const p = on.slice(CLIENT.length);
+  const where = async (c: string) => decodeURIComponent((await call(CLIENT, c, 'GET', p)).res.headers.get('location')!);
+  assert.match(await where(''), /expired/, 'another browser');
+  assert.doesNotMatch(await where(cookie), /expired/);
+  const evil = await call(MAIN, '', 'GET', '/auth/instagram/callback?code=1&state=evil.example~x');
+  assert.match(evil.res.headers.get('location')!, /^\/dm\/\?error=/, 'never to an unknown host');
 });
 
 test('reminder, end, extend and permanent', async () => {

@@ -210,12 +210,13 @@ test('Unified Login OAuth: dialog URL, state check, code exchange with the Meta 
   assert.equal(dialog.searchParams.get('redirect_uri'), `${APP}/auth/instagram/callback`);
   assert.equal(dialog.searchParams.get('scope'), null, 'permissions come from the configuration, not the URL');
   const state = dialog.searchParams.get('state')!;
+  const pinned = { Cookie: start.headers.get('set-cookie')!.split(';')[0] };
 
   const forged = await fetch(`${APP}/auth/instagram/callback?code=GOODCODE&state=forged`, { redirect: 'manual' });
   assert.match(forged.headers.get('location')!, /error=/);
-  const badCode = await fetch(`${APP}/auth/instagram/callback?code=NOPE&state=${encodeURIComponent(state)}`, { redirect: 'manual' });
+  const badCode = await fetch(`${APP}/auth/instagram/callback?code=NOPE&state=${encodeURIComponent(state)}`, { headers: pinned, redirect: 'manual' });
   assert.match(badCode.headers.get('location')!, /error=/);
-  const ok = await fetch(`${APP}/auth/instagram/callback?code=GOODCODE&state=${encodeURIComponent(state)}`, { redirect: 'manual' });
+  const ok = await fetch(`${APP}/auth/instagram/callback?code=GOODCODE&state=${encodeURIComponent(state)}`, { headers: pinned, redirect: 'manual' });
   assert.equal(ok.headers.get('location'), '/dm/?connected=1');
   const sub = calls.filter((c) => c.path === `/${OWN_ID}/subscribed_apps`).at(-1)!;
   assert.equal(sub.auth, 'Bearer SUAT-from-oauth-1234567890');

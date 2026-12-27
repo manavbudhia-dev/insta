@@ -234,6 +234,9 @@ Settings (`TRIAL_DAYS`, `TRIAL_APPS`, `TRIAL_REMIND_DAYS`, `TRIAL_CONTACT`) are 
 the form. An ended trial keeps running (locked) until you remove it with `scripts/client.sh remove <name> --purge`; the
 privacy policy promises deletion within 30 days after someone stops.
 
+The Instagram login of every client instance comes back to the main address (`https://insta.zealcoder.in/auth/instagram/callback`),
+which passes it on, so only that one address has to be registered with Meta.
+
 Connecting Instagram works as for any client (see above): until Meta App Review is done, the person shares their account
 with your business portfolio first.
 
