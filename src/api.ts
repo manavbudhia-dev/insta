@@ -4,6 +4,8 @@ import path from 'node:path';
 import express, { type Request, type Response } from 'express';
 import multer from 'multer';
 import { currentUser } from './auth.js';
+import { find, inboxSummary, saveContact, sumUp, tzOf as inboxTz } from './smart.js';
+import { fromOwner, ordersRouter, ordersSummary } from './orders.js';
 import { postStamp, tellReview } from './team.js';
 import sharp from 'sharp';
 import { config, PERMISSIONS } from './config.js';
@@ -390,21 +392,34 @@ api.post('/media/refresh', h(async () => {
 
 // ---------- inbox ----------
 
+api.use('/orders', ordersRouter);
+api.get('/inbox', h((req) => ({ ...inboxSummary(inboxTz(req.query.tz)), ...ordersSummary() })));
 api.get('/contacts', h((req) => {
+  const tz = inboxTz(req.query.tz);
+  if (req.query.tz !== undefined && getSetting('tz_minutes') !== String(tz)) setSetting('tz_minutes', String(tz)); // dates in new orders are read in this zone
   const q = `%${String(req.query.q ?? '').trim()}%`;
-  return db.prepare(`
+  return (db.prepare(`
     SELECT c.*, (SELECT text FROM messages m WHERE m.igsid = c.igsid ORDER BY m.created_at DESC, m.id DESC LIMIT 1) AS last_text,
       (SELECT MAX(created_at) FROM messages m WHERE m.igsid = c.igsid) AS last_at
-    FROM contacts c WHERE (c.username LIKE ? OR c.name LIKE ? OR c.igsid LIKE ?)
-    ORDER BY last_at DESC NULLS LAST LIMIT 200`).all(q, q, q);
+    FROM contacts c WHERE (c.username LIKE ? OR c.name LIKE ? OR c.igsid LIKE ? OR c.note LIKE ?)
+    ORDER BY last_at DESC NULLS LAST LIMIT 200`).all(q, q, q, q) as any[]).map((c) => ({ ...c, ...sumUp(c, tz) }));
 }));
 api.get('/contacts/:id/messages', h((req) => {
   const id = String(req.params.id);
+  const tz = inboxTz(req.query.tz);
+  const c = (db.prepare('SELECT * FROM contacts WHERE igsid = ?').get(id) ?? bad('Contact not found')) as any;
   return {
-    contact: db.prepare('SELECT * FROM contacts WHERE igsid = ?').get(id) ?? bad('Contact not found'),
+    contact: { ...c, ...sumUp(c, tz) },
     windowOpen: windowOpen(id),
-    messages: db.prepare('SELECT * FROM (SELECT * FROM messages WHERE igsid = ? ORDER BY created_at DESC, id DESC LIMIT 200) ORDER BY created_at, id').all(id),
+    messages: (db.prepare('SELECT * FROM (SELECT * FROM messages WHERE igsid = ? ORDER BY created_at DESC, id DESC LIMIT 200) ORDER BY created_at, id').all(id) as any[]).map((m) => (m.direction === 'in' ? { ...m, found: find(m.text ?? '', m.created_at, tz) } : m)),
   };
+}));
+// The owner's own marks on a chat: important or done, a note, a follow-up date.
+api.put('/contacts/:id', h((req) => {
+  const id = String(req.params.id);
+  if (!db.prepare('SELECT 1 FROM contacts WHERE igsid = ?').get(id)) bad('Contact not found');
+  const problem = saveContact(id, req.body);
+  if (problem) bad(problem);
 }));
 api.post('/contacts/:id/send', h((req) => {
   const id = String(req.params.id);
@@ -414,6 +429,7 @@ api.post('/contacts/:id/send', h((req) => {
   if (!connected()) bad('Connect an Instagram account first');
   if (!windowOpen(id)) bad('This person last messaged more than 24 hours ago, so Instagram does not allow a reply yet');
   enqueue({ kind: 'dm', target: id, igsid: id, payload: { text }, preview: text, source: 'manual' });
+  fromOwner(id, text);
 }));
 api.post('/contacts/:id/pause', h((req) => {
   const minutes = Math.max(0, Number(req.body?.minutes) || 0);
@@ -424,6 +440,7 @@ api.delete('/contacts/:id', h((req) => {
   const id = String(req.params.id);
   db.prepare("DELETE FROM outbox WHERE igsid = ? OR target = ?").run(id, id);
   db.prepare('DELETE FROM messages WHERE igsid = ?').run(id);
+  db.prepare('DELETE FROM orders WHERE igsid = ?').run(id);
   db.prepare('DELETE FROM contacts WHERE igsid = ?').run(id);
 }));
 

@@ -18,6 +18,7 @@ import { startFlowTimer } from './flows.js';
 import { startSnapshots } from './insights.js';
 import { startPoller } from './poller.js';
 import { startQueue, stopQueue } from './queue.js';
+import { startFollowUps } from './smart.js';
 import { remindersRouter, startReminders } from './reminders.js';
 import { startScheduler } from './scheduler.js';
 import { telegramAlertsOn } from './telegram.js';
@@ -291,6 +292,7 @@ const server = app.listen(config.port, () => {
   startSocial();
   startFlowTimer();
   startReminders();
+  startFollowUps();
   startTrialMails();
   startTrialAlerts();
   startWebhookWatch();

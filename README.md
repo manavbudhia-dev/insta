@@ -50,7 +50,8 @@ cannot be automated: Meta only allows them by hand. The script tells you every v
 - **Welcome message** – greet someone the first time they ever message you.
 - **Link buttons and quick replies** in DMs, `{{first_name}}` / `{{username}}` placeholders.
 - **Visual flow builder** – drag-and-drop multi-step conversations on a canvas (see [Flows](#flows)).
-- **Inbox** – see every conversation, reply by hand, pause automation per person.
+- **Inbox** – opens on **Important**: chats about prices, orders, bookings, payments, problems or dates, or with a phone number or email, in English, Hinglish and Hindi (`src/smart.ts`; plain word rules on your server, so mark or unmark a chat when they get it wrong). Other tabs: To reply, Follow-ups, All. Each chat has private notes, a follow-up date with a reminder (email or Telegram), and the dates and numbers found in it. Reply by hand, pause automation per person.
+- **Orders** – an order writes itself when a customer asks for something (item, date, phone, address, total). Writing "cake ready hai" or "dispatch kar diya" to them in Instagram moves it on; the buttons do the same and send the customer a message you can edit. Outside Instagram's 24-hour window the message is offered for WhatsApp or copying (`src/orders.ts`).
 - **Human takeover** – if you answer from the Instagram app, automation goes quiet in that chat for a while.
 - **Content calendar** – plan photos, carousels, reels and stories on a monthly calendar; drag a post to another day to move it.
 - **Insights** – conversation and automation metrics, best time to post, follower growth and post performance.

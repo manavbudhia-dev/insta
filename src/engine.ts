@@ -1,3 +1,4 @@
+import { fromCustomer, fromOwner } from './orders.js';
 import { db, firstTime, log, opt } from './db.js';
 import { getProfile, isOwnAccount, type IgError } from './instagram.js';
 import { flowCandidates, flowOnCooldown, resumeFromInbound, startRun } from './flows.js';
@@ -249,6 +250,8 @@ export async function handleMessaging(ev: MessagingEvent): Promise<void> {
     meta: attachmentTypes.length ? { attachments: msg?.attachments } : undefined,
   });
 
+  if (kind === 'dm') fromCustomer(senderId, text);
+
   // Look the sender up first when n8n is listening, so the event carries their username and name.
   let contact = hookActive() || leadFinderActive('instagram') ? await ensureProfile(up.contact) : up.contact;
   emit('message.received', {
@@ -315,6 +318,7 @@ async function handleEcho(ev: MessagingEvent): Promise<void> {
   if (!firstTime(`echo:${mid}`)) return; // redelivered echo must not extend the pause again
   upsertContact(igsid);
   recordMessage({ igsid, direction: 'out', kind: 'dm', text: ev.message?.text ?? '[attachment]', mid, source: 'human' });
+  fromOwner(igsid, ev.message?.text ?? '');
   const pauseMin = opt('human_pause_min');
   db.prepare('UPDATE contacts SET last_outbound_at = ?, paused_until = ? WHERE igsid = ?').run(
     Date.now(), pauseMin ? Date.now() + pauseMin * 60_000 : 0, igsid,
