@@ -203,6 +203,32 @@ How it fits together:
 - Generated files (`docker-compose.clients.yml`, `clients/`) stay on the server and out of git. The deploy workflow
   starts the client instances too, with the same image.
 
+### Free trials
+
+People ask for a trial at `https://insta.zealcoder.in/trial`. You get a Telegram/email alert, and the request shows up on
+the **Clients** page with **Approve** and **Decline**.
+
+| When | What happens |
+|---|---|
+| You approve | The server creates their own instance and emails them the address and password |
+| 2 days before the end | They get an email, you get an alert |
+| Trial over (14 days) | Every tool locks and automatic replies stop. Nothing is deleted. Both of you are told |
+
+On the Clients page, **Extend** adds days (also after the end) and **Make permanent** removes the end date. A trial
+includes Instagram DM automation only; the other tools show as Locked until you switch them on. The Anthropic key is not
+copied to trial instances.
+
+Once, on the server: `scripts/client.sh trials --install`. It adds a cron line that creates approved trials within a
+minute; the web app itself never gets access to Docker. Without it, run `scripts/client.sh trials` after approving. By
+hand: `scripts/client.sh add <name> <instagram> --trial 14 --email them@example.com`.
+
+Settings (`TRIAL_DAYS`, `TRIAL_APPS`, `TRIAL_REMIND_DAYS`, `TRIAL_CONTACT`) are in `.env.example`; `TRIAL_DAYS=0` closes
+the form. An ended trial keeps running (locked) until you remove it with `scripts/client.sh remove <name> --purge`; the
+privacy policy promises deletion within 30 days after someone stops.
+
+Connecting Instagram works as for any client (see above): until Meta App Review is done, the person shares their account
+with your business portfolio first.
+
 ### Choosing tools per client (Clients page)
 
 On your main dashboard, **Clients** (top right of the home page, at `/clients`) lists every client with a switch for

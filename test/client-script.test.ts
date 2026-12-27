@@ -78,3 +78,62 @@ test('client.sh add / list / password / remove', () => {
     fs.rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test('client.sh trial instances, host Caddy, and the server override', () => {
+  const { dir, run } = setup();
+  try {
+    fs.appendFileSync(path.join(dir, '.env'), 'ANTHROPIC_API_KEY=sk-ant-1\nCADDY_MODE=host\n');
+    const out = run('add', 'sweetbakes', 'sweet.bakes', '--trial', '14', '--email', 'meera@example.com', '--request', '7');
+    assert.match(out, /dm, free trial for 14 days/);
+    const file = path.join(dir, 'clients/sweetbakes/.env');
+    const env = fs.readFileSync(file, 'utf8');
+    for (const l of ['TRIAL_LENGTH_DAYS=14', 'TRIAL_APPS=dm', 'ALERT_EMAIL=meera@example.com', 'TRIAL_REQUEST_ID=7', 'TRIAL_CONTACT=hello@zealcoder.in']) assert.match(env, new RegExp(`^${l}$`, 'm'));
+    assert.doesNotMatch(env, /ANTHROPIC/, 'a trial does not spend the AI credit');
+    assert.equal(fs.statSync(file).mode & 0o077, 0);
+    const port = /^CLIENT_HOST_PORT=(\d+)$/m.exec(env)![1];
+    assert.match(fs.readFileSync(path.join(dir, 'clients/shared/caddy/client-sweetbakes.caddy'), 'utf8'), new RegExp(`reverse_proxy 127\\.0\\.0\\.1:${port}\n`));
+    assert.match(fs.readFileSync(path.join(dir, 'docker-compose.clients.yml'), 'utf8'), new RegExp(`mem_limit: 512m[\\s\\S]*- "127\\.0\\.0\\.1:${port}:3000"`));
+    // The same request may finish a half-done setup, with the same password; another one may not take the name.
+    run('add', 'sweetbakes', 'sweet.bakes', '--trial', '14', '--request', '7');
+    assert.equal(fs.readFileSync(file, 'utf8'), env);
+    assert.throws(() => run('add', 'sweetbakes', 'x', '--trial', '14', '--request', '8'), /already exists/);
+    run('add', 'paid', 'paid');
+    const paid = fs.readFileSync(path.join(dir, 'clients/paid/.env'), 'utf8');
+    assert.match(paid, /ANTHROPIC_API_KEY=sk-ant-1/);
+    assert.doesNotMatch(paid, /TRIAL/);
+    assert.notEqual(/^CLIENT_HOST_PORT=(\d+)$/m.exec(paid)![1], port);
+    assert.throws(() => run('add', 'x1', 'x', '--trial', 'abc'), /number of days/);
+    assert.throws(() => run('add', 'x1', 'x', '--email', 'a$(id)@b'), /email/);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('client.sh trials: approved requests become instances, and a link that does not open is not emailed', () => {
+  const { dir } = setup();
+  try {
+    fs.writeFileSync(path.join(dir, 'docker-compose.override.yml'), 'services: {}\n');
+    const bin = path.join(dir, 'bin');
+    fs.mkdirSync(bin);
+    const sh = (n: string, body: string) => fs.writeFileSync(path.join(bin, n), `#!/bin/bash\n${body}\n`, { mode: 0o755 });
+    // Stand-ins for Docker and curl: "next" hands out two requests, then nothing.
+    sh('docker', `echo "$*" >>"${dir}/docker.log"
+case "$*" in
+  *"trialcli.js next") n=$(cat "${dir}/n" 2>/dev/null || echo 0); echo $((n+1)) >"${dir}/n"
+    [ $n = 0 ] && printf '7\\tgood\\tgood.ig\\tg@example.com\\t14\\tdm\\n'
+    [ $n = 1 ] && printf '8\\tnodns\\tnodns\\tn@example.com\\t14\\tdm\\n'; true ;;
+  *"trialcli.js "*) echo "STDIN $(cat)" >>"${dir}/docker.log" ;;
+esac`);
+    sh('curl', 'case "$*" in *good*) exit 0 ;; *) exit 6 ;; esac');
+    const out = execFileSync('bash', [path.join(dir, 'scripts/client.sh'), 'trials'], { cwd: dir, encoding: 'utf8', env: { ...process.env, PATH: `${bin}:${process.env.PATH}`, TRIAL_WAIT_TRIES: '1', TRIAL_WAIT_SLEEP: '0' } });
+    assert.match(out, /ready: https:\/\/good\.zealcoder\.in/);
+    assert.match(out, /not reachable/);
+    const lines = fs.readFileSync(path.join(dir, 'docker.log'), 'utf8');
+    const pw = /^ADMIN_PASSWORD=(.+)$/m.exec(fs.readFileSync(path.join(dir, 'clients/good/.env'), 'utf8'))![1];
+    assert.match(lines, new RegExp(`ready 7 https://good\\.zealcoder\\.in\nSTDIN ${pw}\n`));
+    assert.match(lines, /failed 8\nSTDIN https:\/\/nodns\.zealcoder\.in does not open yet/);
+    assert.match(lines, /-f docker-compose\.yml -f docker-compose\.clients\.yml -f docker-compose\.override\.yml up -d app client-good/);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
