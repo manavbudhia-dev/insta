@@ -341,6 +341,7 @@
     g.href = '/auth/google' + (next ? '?next=' + encodeURIComponent(next) : '');
     $('#pw-login').hidden = !password;
     $('#login-trial').hidden = !s?.trial;
+    $('#login-team').hidden = !s?.team;
     $('#login-form').password.required = password;
     $('#login-or').hidden = !(google && password);
     const q = new URLSearchParams(location.search);
@@ -352,6 +353,34 @@
       q.delete('login_error');
       history.replaceState(null, '', location.pathname + (q.size ? '?' + q : '') + location.hash);
     }
+  }
+  $('#login-team-form button').onclick = async (e) => {
+    const box = $('#login-team-form'), email = $('input', box);
+    if (!email.value.trim() || !email.checkValidity()) return email.focus();
+    e.target.disabled = true;
+    const r = await fetch('/api/team/link', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ email: email.value.trim() }) }).catch(() => null);
+    const j = await r?.json().catch(() => ({}));
+    box.textContent = r?.ok ? 'If this address is on the team, a link is on its way.' : j?.error || 'No connection. Please try again.';
+  };
+  /** Arrived from an invite: one button, so that a mail scanner opening the link does not use it up. */
+  function showJoin(token) {
+    $('#hub').hidden = true;
+    $('#login').hidden = false;
+    const f = $('#login-form');
+    f.querySelector('.muted').textContent = 'You have been invited to work on this team.';
+    for (const el of [...f.children].slice(2)) el.hidden = el.id !== 'login-error' || !el.textContent;
+    const b = document.createElement('button');
+    b.type = 'button'; b.className = 'btn primary'; b.textContent = 'Join the team';
+    b.onclick = async () => {
+      b.disabled = true;
+      const r = await fetch('/api/team/join', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ token }) }).catch(() => null);
+      const j = await r?.json().catch(() => ({}));
+      if (r?.ok) return location.replace('/');
+      const err = $('#login-error');
+      err.textContent = j?.error || 'No connection. Please try again.'; err.hidden = false;
+      b.disabled = false;
+    };
+    f.append(b);
   }
   $('#login-form').addEventListener('submit', async (e) => {
     e.preventDefault();
@@ -375,6 +404,7 @@
   // Which apps this workspace has. A client's owner switches them on the main dashboard; locked ones are shown as upgrades.
   let appsInfo = { apps: { dm: true, scheduler: true, linkedin: true, whatsapp: true, facebook: true, reddit: true }, upsell: {}, clients: false };
   const on = (id) => appsInfo.apps[id] !== false;
+  let ownerOnly = false; // hide the owner's tools: client workspaces and team members
   const PERKS = {
     dm: ['Instant replies to DMs and comments', 'Comment-to-DM with links', 'Visual flows and inbox'],
     scheduler: ['Plan posts, reels and stories', 'Calendar that publishes on time', 'Post insights'],
@@ -521,11 +551,12 @@
       },
     ];
     // Apps in the plan first, locked upgrades after them.
-    $('#apps').innerHTML = [...apps.filter((a) => on(a.id)).map(card), ...apps.filter((a) => !on(a.id)).map(lockedCard)].join('');
+    $('#apps').innerHTML = [...apps.filter((a) => on(a.id)).map(card), ...apps.filter((a) => !on(a.id) && !appsInfo.member).map(lockedCard)].join('') || '<div class="panel empty">You do not have access to anything yet. Ask the owner of this workspace.</div>';
 
     // Needs attention: the same things each app warns about, gathered in one place.
     const att = [];
-    for (const r of (appsInfo.managed ? null : await safe(get('/api/reminders')))?.reminders.filter((x) => !x.done_at && x.due_at <= Date.now()) || []) att.push(['warn', r.title, r.note || `Due ${relDay(r.due_at)}`, '#reminders']);
+    if (appsInfo.waiting) att.push(['warn', `${appsInfo.waiting} post${appsInfo.waiting === 1 ? '' : 's'} waiting for your approval`, 'Written by your team.', '/team']);
+    for (const r of (ownerOnly ? null : await safe(get('/api/reminders')))?.reminders.filter((x) => !x.done_at && x.due_at <= Date.now()) || []) att.push(['warn', r.title, r.note || `Due ${relDay(r.due_at)}`, '#reminders']);
     if (igUsed && shell && !igConnected) att.push(['warn', 'Instagram account not connected', 'DM automation and the Instagram scheduler need it.', '/dm/#overview']);
     if (on('dm') && igConnected && !shell.automationEnabled) att.push(['warn', 'Instagram automations are paused', 'Nobody gets automatic replies until you resume.', '/dm/#settings']);
     if (on('dm') && shell?.alerts) att.push(['bad', `${shell.alerts} Instagram problem${shell.alerts === 1 ? '' : 's'} in the last 24 hours`, 'Failed replies or comment checks.', '/dm/#activity']);
@@ -541,6 +572,8 @@
     if (wa?.failed24h) att.push(['bad', `${wa.failed24h} WhatsApp message${wa.failed24h === 1 ? '' : 's'} failed in the last 24 hours`, 'See what went wrong in Activity.', '/whatsapp/#activity']);
     if (wa?.awaiting) att.push(['warn', `${wa.awaiting} WhatsApp chat${wa.awaiting === 1 ? '' : 's'} awaiting a reply`, 'Reply within 24 hours, after that only templates are allowed.', '/whatsapp/#inbox']);
     if (liDrafts.some((p) => p.ai)) att.push(['warn', 'AI drafts are waiting for your approval', 'Review them in Auto content.', '/linkedin/auto.html']);
+    // A team member cannot fix connections or settings, so they only see what they can act on.
+    if (appsInfo.member) att.splice(0, att.length, ...att.filter(([, , , href]) => /queue|#ready|#posts/.test(href)));
     $('#attention').innerHTML = att.length
       ? att.map(([lvl, t, d, href]) => `<a class="row" href="${href}"><span class="dot ${lvl}">${ic('alert')}</span><span class="txt"><b>${esc(t)}</b><span>${esc(d || '')}</span></span>${ic('arrow')}</a>`).join('')
       : '<div class="empty ok">All good. Nothing needs your attention.</div>';
@@ -574,7 +607,7 @@
     $('#lf-last').innerHTML = !v.connected ? '' : v.mode === 'n8n' ? 'Leads now go through your n8n Lead Router (below).' : `${num(v.people)} people sent so far.${last}${v.pending ? ` ${v.pending} sending now…` : ''}`;
     $('#lf-backfill').hidden = !v.connected || v.mode === 'n8n';
   }
-  async function loadLf() { if (appsInfo.managed) return; try { const v = await api('/leadfinder'); paintLf(v); await loadRouter(v); } catch { $('#lf').hidden = true; } }
+  async function loadLf() { if (ownerOnly) return; try { const v = await api('/leadfinder'); paintLf(v); await loadRouter(v); } catch { $('#lf').hidden = true; } }
 
   // ---------- Lead Router (n8n) ----------
   let rtCols = [];
@@ -652,15 +685,20 @@
   };
 
   async function start() {
+    const invite = /^#join=([\w-]{43})$/.exec(location.hash)?.[1];
+    if (invite) { history.replaceState(null, '', '/'); return showJoin(invite); }
     const s = await safe(get('/api/session'));
     if (!s?.loggedIn) return showLogin(s);
     // Sent here to sign in from another page (e.g. the LinkedIn login): go back once signed in. Same-site paths only.
     const next = new URLSearchParams(location.search).get('next');
-    if (next && /^\/(dm|scheduler|linkedin|whatsapp|facebook|reddit|locked|clients)[\w./?=&#-]*$/.test(next)) return location.replace(next);
+    if (next && /^\/(dm|scheduler|linkedin|whatsapp|facebook|reddit|locked|clients|team)[\w./?=&#-]*$/.test(next)) return location.replace(next);
     appsInfo = (await safe(get('/api/apps'))) || appsInfo;
     $('#clients-link').hidden = !appsInfo.clients;
+    $('#team-link').hidden = !appsInfo.team;
+    $('#team-link').textContent = appsInfo.waiting ? `Team (${appsInfo.waiting})` : 'Team';
     // Reminders, Telegram, LeadFinder and n8n are the owner's tools: clients and people on a trial never see them.
-    $('#reminders').hidden = $('#lf').hidden = !!appsInfo.managed;
+    ownerOnly = !!(appsInfo.managed || appsInfo.member);
+    $('#reminders').hidden = $('#lf').hidden = ownerOnly;
     showTrial(appsInfo.trial);
     if (next && /^\/(dm|scheduler|linkedin|whatsapp|facebook|reddit)\/[\w./?=&#-]*$/.test(next)) return location.replace(next);
     $('#login').hidden = true;
@@ -669,12 +707,12 @@
     const plats = [on('scheduler') && 'instagram', on('linkedin') && 'linkedin', on('facebook') && 'facebook', on('reddit') && 'reddit'].filter(Boolean);
     $('#cal-home').hidden = !plats.length;
     if (plats.length === 1) $('#cal-sub').textContent = `Your ${{ instagram: 'Instagram', linkedin: 'LinkedIn', facebook: 'Facebook', reddit: 'Reddit' }[plats[0]]} posts`;
-    $('#studio').hidden = !on('linkedin');
+    $('#studio').hidden = !on('linkedin') || !!appsInfo.member;
     if (plats.length && !calViews.posts) {
       window.CALHOST.calendar.platforms = plats;
       await new Promise((res) => { const s = document.createElement('script'); s.src = '/calendar.js'; s.onload = s.onerror = res; document.body.appendChild(s); });
     }
-    await Promise.all([render(), loadCalendar(), on('linkedin') ? renderStudio() : null, loadLf()]);
+    await Promise.all([render(), loadCalendar(), on('linkedin') && !appsInfo.member ? renderStudio() : null, loadLf()]);
   }
   setInterval(() => { if (!$('#hub').hidden && document.visibilityState === 'visible') render(); }, 60000);
   start();

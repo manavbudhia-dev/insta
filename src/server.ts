@@ -24,6 +24,7 @@ import { telegramAlertsOn } from './telegram.js';
 import { createSocialApp } from './social/routes.js';
 import { startSocial, stopSocial } from './social/scheduler.js';
 import { PLATFORMS } from './social/store.js';
+import { hasTeam, memberApps, teamGate, teamMember, teamPublic, teamRouter, tellReview, waitingCount } from './team.js';
 import { theme, themedPages } from './theme.js';
 import { initTrial, startTrialMails } from './trial.js';
 import { isRegistered, startTrialAlerts, trialSignup, trialsOpen, trialsRouter } from './trials.js';
@@ -60,6 +61,9 @@ app.use((req, res, next) => {
   if (isApiPath(req.path)) res.setHeader('Cache-Control', 'no-store');
   next();
 });
+
+// Team members: closed by default, before anything else is reached.
+app.use(teamGate);
 
 app.get('/healthz', (_req, res) => void res.json({ ok: true }));
 
@@ -123,6 +127,11 @@ const linkedin = createLinkedInApp({
   isOwner: isLoggedIn, endOwnerSession: endSession, enabled: () => appEnabled('linkedin'),
   // The owner shows up in the LinkedIn section under their Google name and photo.
   ownerProfile: (req: express.Request) => currentUser(req),
+  onReview: (req: express.Request, id: number, text: string) => tellReview(req, 'linkedin', id, text),
+  teamUser: (req: express.Request) => {
+    const m = teamMember(req);
+    return m && m.perms.linkedin ? { email: m.email, name: m.name, review: m.perms.linkedin === 1, others: m.perms.others } : null;
+  },
   // Connection reminders, failed posts and AI-content alerts also go to the owner by Telegram and email; invites are emailed to new members.
   notifier: {
     enabled: () => telegramAlertsOn() || (mailConfigured() && alertRecipients().length > 0),
@@ -154,10 +163,12 @@ app.post('/api/logout', logout);
 // Free trial signup: public, main instance only.
 app.use('/api/trial', trialSignup);
 app.use('/api/trials', requireLogin, trialsRouter);
+app.use('/api/team', teamPublic);
+app.use('/api/team', requireLogin, teamRouter);
 // The login forms read which sign-in methods this server offers.
 app.get('/api/session', (req, res) => {
   const user = currentUser(req);
-  res.json({ loggedIn: !!user, google: googleConfigured(), password: passwordLoginEnabled(), ...(trialsOpen() ? { trial: true } : {}), ...(user ? { user } : {}) });
+  res.json({ loggedIn: !!user, google: googleConfigured(), password: passwordLoginEnabled(), ...(trialsOpen() ? { trial: true } : {}), ...(hasTeam() ? { team: true } : {}), ...(user ? { user } : {}) });
 });
 app.use('/auth/google', googleRouter);
 // One-time sign-in link for someone on trial; the main instance asks for it over the control API.
@@ -186,7 +197,12 @@ app.post('/api/mail/test', requireLogin, async (_req, res) => {
 // LeadFinder: Instagram and WhatsApp contacts become leads in the LeadFinder app.
 app.use('/api/leadfinder/router', requireLogin, routerRouter);
 app.use('/api/leadfinder', requireLogin, leadFinderRouter);
-app.get('/api/apps', requireLogin, (_req, res) => void res.json({ ...appsView(), clients: clientsAvailable() || trialsOpen() }));
+app.get('/api/apps', requireLogin, (req, res) => {
+  const m = teamMember(req);
+  const v = appsView();
+  if (m) return void res.json({ ...v, apps: memberApps(m, v.apps), clients: false, team: false, member: { name: m.name, perms: m.perms } });
+  res.json({ ...v, clients: clientsAvailable() || trialsOpen(), team: !managed(), waiting: managed() ? 0 : waitingCount() });
+});
 app.use('/api/clients', requireLogin, clientsRouter);
 app.use('/api/reminders', requireLogin, remindersRouter);
 
@@ -250,6 +266,7 @@ app.get('/register', (req, res) => {
   if (isRegistered(req)) res.redirect('/trial');
   else res.sendFile(path.join(publicDir, 'register.html'));
 });
+app.get('/team', (_req, res) => res.sendFile(path.join(publicDir, 'team.html')));
 app.get('/clients', (_req, res) => res.sendFile(path.join(publicDir, 'clients.html')));
 app.use(themedPages(publicDir));
 app.use(express.static(publicDir, { extensions: ['html'], index: false }));

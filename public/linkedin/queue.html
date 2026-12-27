@@ -421,8 +421,8 @@ function card(p){
  const av=org?`<span class="av init">${esc(name.trim().slice(0,1).toUpperCase()||"P")}</span>`:`<svg class="av" viewBox="0 0 64 64"><use href="#face"/></svg>`;
  const l1=g==="draft"?"Last edited "+ago(k):relDay(d)+", "+time(d);
  const l2=d.toLocaleDateString("en-US",{weekday:"short",month:"short",day:"numeric",year:"numeric"});
- const label=p.status==="publishing"?"Publishing…":{scheduled:"Scheduled",published:"Published",draft:"Draft",failed:"Failed"}[g];
- const status=g==="published"?`<div class="ok"><i></i>Published successfully</div>`:g==="failed"?`<div class="er">${ic("alert")}<span>${esc(p.error||"Publishing failed")}</span></div>`:"";
+ const label=p.status==="publishing"?"Publishing…":p.status==="review"?(p.review_note?"Sent back":"Waiting for approval"):{scheduled:"Scheduled",published:"Published",draft:"Draft",failed:"Failed"}[g];
+ const status=g==="published"?`<div class="ok"><i></i>Published successfully</div>`:g==="failed"?`<div class="er">${ic("alert")}<span>${esc(p.error||"Publishing failed")}</span></div>`:p.status==="review"&&p.review_note?`<div class="er">${ic("alert")}<span>${esc(p.review_note)}</span></div>`:"";
  const mine=picked.has(p.id);
  return `<article class="pc${mine?" sel":""}" data-id="${p.id}">
   <label class="ck"><input type="checkbox" data-ck ${mine?"checked":""} aria-label="Select post"><span></span></label>

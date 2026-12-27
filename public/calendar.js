@@ -25,6 +25,7 @@
     published: { label: 'Published', icon: 'check' },
     failed: { label: 'Failed', icon: 'x' },
     draft: { label: 'Needs approval', icon: 'edit' }, // AI-written LinkedIn post waiting for your OK
+    review: { label: 'Waiting for approval', icon: 'edit' }, // written by a team member
     ready: { label: 'Ready to post', icon: 'alert' }, // Reddit post waiting for you to send it
     instagram: { label: 'On Instagram', icon: 'image' },
   };
@@ -169,7 +170,7 @@
     if (!link) return;
     if (link.act === 'new') return igNew(selected, (!isPast(selected) && defaultTime(selected)) || undefined);
     const p = data.posts.find((x) => String(x.id) === link.arg) || (await api('/posts')).find((x) => String(x.id) === link.arg);
-    if (p && (p.status === 'scheduled' || p.status === 'failed')) igEdit(p);
+    if (p && ['scheduled', 'failed', 'review'].includes(p.status)) igEdit(p);
   }
 
   views.posts = async () => {
@@ -234,7 +235,7 @@
     }
   }
 
-  const movable = (it) => (it.kind === 'post' || it.kind === 'li' || it.kind === 'so') && (it.status === 'scheduled' || it.status === 'failed');
+  const movable = (it) => (it.kind === 'post' || it.kind === 'li' || it.kind === 'so') && (it.status === 'scheduled' || it.status === 'failed' || it.status === 'review');
   const pf = (it) => (multi ? logo(it.platform, NAMES[it.platform]) : '');
   const chip = (it) => {
     const st = STATUS[it.status];
@@ -423,7 +424,7 @@
     ]);
     if (g !== D.gen()) return;
     data = { posts: igPosts, instagram: [], linkedin: lin.list, liError: lin.error, social: so.list, soErrors: so.errors };
-    const upcoming = (it) => it.status === 'scheduled' || it.status === 'ready' || it.status === 'publishing';
+    const upcoming = (it) => it.status === 'scheduled' || it.status === 'review' || it.status === 'ready' || it.status === 'publishing';
     const rows = [...igPosts.map(fromIg), ...lin.list.map(fromLi), ...so.list.map(fromSo)]
       .sort((a, b) => (upcoming(a) !== upcoming(b) ? (upcoming(a) ? -1 : 1) : upcoming(a) ? a.at - b.at : b.at - a.at));
     const pill = (it) => `<span class="cal-key st-${it.status}"><span class="cal-st">${ic(STATUS[it.status].icon)}</span>${STATUS[it.status].label}</span>`;

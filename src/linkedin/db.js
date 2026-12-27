@@ -39,6 +39,7 @@ addColumn('posts', 'media_json', 'text');                    // [{id, label, urn
 addColumn('posts', 'poll_json', 'text');                     // {question, options[], duration}
 addColumn('posts', 'updated_at', 'integer');                   // last edit; drafts show it as "last edited"
 addColumn('posts', 'ai', 'integer not null default 0');                // 1 = written by Auto content
+addColumn('posts', 'review_note', 'text');                   // why the owner sent a team member's post back
 addColumn('users', 'created_at', 'integer');                  // shown as "Added on" in Accounts
 addColumn('accounts', 'notified', 'text');                   // last reminder sent, "<expires_at>:<soon|expired>"
 addColumn('accounts', 'picture', 'text');                    // LinkedIn profile photo URL (member accounts)

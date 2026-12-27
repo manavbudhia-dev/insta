@@ -4,6 +4,7 @@ import path from 'node:path';
 import express, { type Request, type Response } from 'express';
 import multer from 'multer';
 import { currentUser } from './auth.js';
+import { postStamp, tellReview } from './team.js';
 import sharp from 'sharp';
 import { config, PERMISSIONS } from './config.js';
 import { db, DEFAULTS, getSetting, log, opt, redact, setSetting } from './db.js';
@@ -528,21 +529,25 @@ api.get('/posts', h(() =>
     .all().map((p: any) => ({ ...p, media: JSON.parse(p.media) }))));
 api.post('/posts', h((req) => {
   const p = postInput(req.body ?? {});
-  const info = db.prepare('INSERT INTO posts (type, caption, media, scheduled_at, created_at) VALUES (@type, @caption, @media, @scheduled_at, @created_at)')
-    .run({ ...p, created_at: Date.now() });
-  return { id: Number(info.lastInsertRowid) };
+  const st = postStamp(req, 'instagram');
+  const info = db.prepare('INSERT INTO posts (type, caption, media, scheduled_at, created_at, status, created_by) VALUES (@type, @caption, @media, @scheduled_at, @created_at, @status, @created_by)')
+    .run({ ...p, ...st, created_at: Date.now() });
+  tellReview(req, 'instagram', Number(info.lastInsertRowid), p.caption);
+  return { id: Number(info.lastInsertRowid), status: st.status };
 }));
 api.put('/posts/:id', h((req) => {
   const p = postInput(req.body ?? {});
-  const info = db.prepare("UPDATE posts SET type=@type, caption=@caption, media=@media, scheduled_at=@scheduled_at, status='scheduled', error=NULL WHERE id=@id AND status IN ('scheduled','failed')")
-    .run({ ...p, id: Number(req.params.id) });
+  const info = db.prepare("UPDATE posts SET type=@type, caption=@caption, media=@media, scheduled_at=@scheduled_at, status=@status, error=NULL, review_note=NULL WHERE id=@id AND status IN ('scheduled','failed','review')")
+    .run({ ...p, status: postStamp(req, 'instagram').status, id: Number(req.params.id) });
   if (!info.changes) bad('Only scheduled or failed posts can be edited');
+  tellReview(req, 'instagram', Number(req.params.id), p.caption);
+  return { ok: true, status: postStamp(req, 'instagram').status };
 }));
 /** Drag-and-drop on the calendar: move a scheduled (or failed) post to a new time. */
 api.post('/posts/:id/reschedule', h((req) => {
   const at = Number(req.body?.scheduled_at);
   if (!Number.isFinite(at) || at < Date.now() - 60_000) bad('Pick a time in the future');
-  const info = db.prepare("UPDATE posts SET scheduled_at = ?, status = 'scheduled', error = NULL WHERE id = ? AND status IN ('scheduled','failed')").run(at, Number(req.params.id));
+  const info = db.prepare("UPDATE posts SET scheduled_at = ?, status = CASE WHEN status = 'review' THEN 'review' ELSE ? END, error = CASE WHEN status = 'review' THEN error ELSE NULL END WHERE id = ? AND status IN ('scheduled','failed','review')").run(at, postStamp(req, 'instagram').status, Number(req.params.id));
   if (!info.changes) bad('Only scheduled or failed posts can be moved');
 }));
 api.get('/calendar', h(async (req) => {

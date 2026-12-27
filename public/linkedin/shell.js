@@ -14,3 +14,7 @@
   var a=(acc||[]).find(function(x){return x.kind==="member"&&x.picture});if(!a)return;pic=a.picture;run(document);
   new MutationObserver(function(ms){ms.forEach(function(m){m.addedNodes.forEach(function(n){if(n.nodeType===1)run(n)})})}).observe(document.body,{childList:true,subtree:true})
  }).catch(function(){})})();
+
+/* shared: a team member has no use for the owner's pages */
+fetch("/linkedin/api/me",{credentials:"same-origin"}).then(function(r){return r.ok?r.json():null}).then(function(me){
+ if(me&&me.team)document.querySelectorAll('[data-go$="auto.html"],[data-go$="settings.html"],[data-go$="accounts.html"]').forEach(function(a){a.remove()})}).catch(function(){});

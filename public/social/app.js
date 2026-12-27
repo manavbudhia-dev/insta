@@ -9,7 +9,7 @@
   const main = $('#main');
   const when = (ms) => new Date(ms).toLocaleString([], { weekday: 'short', day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' });
   const localInput = (ms) => new Date(ms - new Date(ms).getTimezoneOffset() * 60000).toISOString().slice(0, 16);
-  const STATUS = { scheduled: ['', 'Scheduled'], publishing: ['warn', 'Publishing'], ready: ['warn', 'Ready to post'], published: ['ok', 'Published'], failed: ['bad', 'Failed'] };
+  const STATUS = { scheduled: ['', 'Scheduled'], publishing: ['warn', 'Publishing'], ready: ['warn', 'Ready to post'], published: ['ok', 'Published'], failed: ['bad', 'Failed'], review: ['warn', 'Waiting for approval'] };
 
   document.title = `${NAME} Scheduler · Autopilot`;
   const ICON = FB ? '<path d="M14 21v-7h3l.5-4H14V8a1.5 1.5 0 0 1 1.5-1.5H18V3h-3a5 5 0 0 0-5 5v2H7v4h3v7z"/>' : '<path d="M21 11.5a8.5 8.5 0 0 1-12.6 7.4L3 21l2.1-5.4A8.5 8.5 0 1 1 21 11.5z"/><path d="M12.5 15.5v-7m-3 3 3-3 3 3"/>';
@@ -46,6 +46,7 @@
   let state, posts = [];
   async function refresh() {
     [state, posts] = await Promise.all([api('/state'), api('/posts')]);
+    if (state.member) $$('[data-tab=settings]').forEach((a) => a.remove());
     const n = posts.filter((p) => p.status === 'ready' || p.status === 'failed').length;
     $('#count').hidden = !n;
     $('#count').textContent = n;
@@ -57,7 +58,7 @@
 
   function composer(day) {
     if (FB && !state.accounts.length) {
-      main.innerHTML = '<section class="panel so-stack"><h2>Connect your Facebook Page first</h2><p class="so-hint">Posts go to a Facebook Page. Facebook does not let any app post to personal profiles or groups.</p><div><a class="btn primary" href="#settings">Connect a Page</a></div></section>';
+      main.innerHTML = `<section class="panel so-stack"><h2>Connect your Facebook Page first</h2><p class="so-hint">${state.member ? 'The owner of this workspace has to connect a Page before anyone can post.' : 'Posts go to a Facebook Page. Facebook does not let any app post to personal profiles or groups.'}</p>${state.member ? '' : '<div><a class="btn primary" href="#settings">Connect a Page</a></div>'}</section>`;
       return;
     }
     const e = editing;
@@ -84,7 +85,7 @@
         ${FB ? '' : `<div id="flairs" class="field" hidden></div><label class="so-check" id="nsfw"><input type="checkbox" name="nsfw" ${e?.nsfw ? 'checked' : ''}>Mark as NSFW (18+)</label>`}
         <div class="so-two"><label class="field">Date and time<input type="datetime-local" name="at" value="${localInput(at)}" required><small>${esc(Intl.DateTimeFormat().resolvedOptions().timeZone)}</small></label></div>
         ${FB ? '' : `<p class="so-hint" id="how"></p>`}
-        <div class="acts"><button class="btn primary" type="submit" id="save">${e ? 'Save and schedule' : 'Schedule post'}</button><button class="btn" type="button" id="now">${FB ? 'Post now' : 'Send now'}</button>${e ? '<a class="btn ghost" href="#queue">Cancel</a>' : ''}</div>
+        <div class="acts"><button class="btn primary" type="submit" id="save">${state.review ? 'Send for approval' : e ? 'Save and schedule' : 'Schedule post'}</button><button class="btn" type="button" id="now">${FB ? 'Post now' : 'Send now'}</button>${e ? '<a class="btn ghost" href="#queue">Cancel</a>' : ''}</div>
       </form>`;
     const f = $('#f');
     const type = () => f.kind.value;
@@ -164,7 +165,7 @@
         for (const account_id of ids) await api('/posts', { method: 'POST', body: { ...body, account_id } });
       } else await api('/posts', { method: 'POST', body });
       editing = null;
-      toast(at <= Date.now() ? 'On its way. This can take up to half a minute.' : `Scheduled for ${when(at)}`);
+      toast(state.review ? 'Sent for approval' : at <= Date.now() ? 'On its way. This can take up to half a minute.' : `Scheduled for ${when(at)}`);
       location.hash = '#queue';
     }
     f.onsubmit = async (ev) => {
@@ -177,6 +178,7 @@
         await save(at);
       } catch (err) { toast(err.message, true); } finally { b.disabled = false; }
     };
+    if (state.review) $('#now').hidden = true;
     act($('#now'), async () => { if (f.reportValidity()) await save(Date.now()); });
   }
 
@@ -196,7 +198,7 @@
           ${p.status === 'ready' ? `<a class="btn small primary" href="${esc(p.submit_url)}" target="_blank" rel="noopener noreferrer">Open in Reddit</a>
             <button class="btn small" type="button" data-copy="${p.id}">Copy text</button>${m ? `<a class="btn small" href="${esc(m.url)}" download>Download image</a>` : ''}
             <button class="btn small" type="button" data-posted="${p.id}">Mark as posted</button>` : ''}
-          ${['scheduled', 'failed', 'ready'].includes(p.status) ? `<a class="btn small" href="#edit/${p.id}">${p.status === 'failed' ? 'Edit and retry' : 'Edit'}</a>` : ''}
+          ${['scheduled', 'failed', 'ready', 'review'].includes(p.status) ? `<a class="btn small" href="#edit/${p.id}">${p.status === 'failed' ? 'Edit and retry' : 'Edit'}</a>` : ''}
           ${p.permalink ? `<a class="btn small" href="${esc(p.permalink)}" target="_blank" rel="noopener noreferrer">View on ${NAME}</a>` : ''}
           ${busy ? '' : `<button class="btn small ghost danger" type="button" data-del="${p.id}">Delete</button>`}
         </div>
@@ -206,7 +208,7 @@
     const group = (title, list, empty) => (list.length || empty ? `<section class="panel"><div class="panel-head"><h2>${title}</h2></div>${list.map(row).join('') || `<p class="empty">${empty}</p>`}</section>` : '');
     const by = (...s) => posts.filter((p) => s.includes(p.status));
     main.innerHTML = `<div class="so-stack">
-      ${group('Ready to post', by('ready'))}${group('Failed', by('failed'))}
+      ${group('Waiting for approval', by('review'))}${group('Ready to post', by('ready'))}${group('Failed', by('failed'))}
       ${group('Scheduled', by('scheduled', 'publishing'), 'Nothing scheduled. <a href="#new">Write a post</a>')}
       ${group('Published', by('published'))}</div>`;
     const get = (id) => posts.find((p) => p.id === +id);
@@ -301,7 +303,7 @@
     }
     if (tab() === 'settings') return settings();
     if (tab() === 'queue') return queue();
-    editing = name === 'edit' ? posts.find((p) => p.id === +arg && ['scheduled', 'failed', 'ready'].includes(p.status)) || null : null;
+    editing = name === 'edit' ? posts.find((p) => p.id === +arg && ['scheduled', 'failed', 'ready', 'review'].includes(p.status)) || null : null;
     if (name === 'edit' && !editing) { toast('That post can no longer be edited', true); location.hash = '#queue'; return; }
     composer(name === 'new' ? arg : '');
   }
