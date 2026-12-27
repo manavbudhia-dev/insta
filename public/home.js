@@ -500,7 +500,7 @@
       {
         id: 'whatsapp', name: 'WhatsApp Automation', cls: 'wa', icon: 'whatsapp', href: '/whatsapp/',
         name: 'WhatsApp Automation', cls: 'wa', icon: 'whatsapp', href: '/whatsapp/',
-        desc: 'Auto-replies, template broadcasts, inbox and n8n.',
+        desc: 'Auto-replies, template broadcasts and a shared inbox.',
         state: !wa ? ['', 'Unavailable'] : !wa.configured ? ['warn', 'Not connected'] : wa.failed24h ? ['bad', `${wa.failed24h} failed`] : wa.automation ? ['ok', 'Active'] : ['warn', 'Paused'],
         stats: [[wa?.received7d, 'Messages (7 days)'], [wa?.awaiting, 'Awaiting reply'], [wa?.rulesOn, 'Rules on']],
         note: wa?.display?.phone || (wa?.nextBroadcast ? `Broadcast: ${relDay(wa.nextBroadcast.scheduled_at)}` : 'Connect your WhatsApp number to start'),
@@ -525,7 +525,7 @@
 
     // Needs attention: the same things each app warns about, gathered in one place.
     const att = [];
-    for (const r of (await safe(get('/api/reminders')))?.reminders.filter((x) => !x.done_at && x.due_at <= Date.now()) || []) att.push(['warn', r.title, r.note || `Due ${relDay(r.due_at)}`, '#reminders']);
+    for (const r of (appsInfo.managed ? null : await safe(get('/api/reminders')))?.reminders.filter((x) => !x.done_at && x.due_at <= Date.now()) || []) att.push(['warn', r.title, r.note || `Due ${relDay(r.due_at)}`, '#reminders']);
     if (igUsed && shell && !igConnected) att.push(['warn', 'Instagram account not connected', 'DM automation and the Instagram scheduler need it.', '/dm/#overview']);
     if (on('dm') && igConnected && !shell.automationEnabled) att.push(['warn', 'Instagram automations are paused', 'Nobody gets automatic replies until you resume.', '/dm/#settings']);
     if (on('dm') && shell?.alerts) att.push(['bad', `${shell.alerts} Instagram problem${shell.alerts === 1 ? '' : 's'} in the last 24 hours`, 'Failed replies or comment checks.', '/dm/#activity']);
@@ -574,7 +574,7 @@
     $('#lf-last').innerHTML = !v.connected ? '' : v.mode === 'n8n' ? 'Leads now go through your n8n Lead Router (below).' : `${num(v.people)} people sent so far.${last}${v.pending ? ` ${v.pending} sending now…` : ''}`;
     $('#lf-backfill').hidden = !v.connected || v.mode === 'n8n';
   }
-  async function loadLf() { try { const v = await api('/leadfinder'); paintLf(v); await loadRouter(v); } catch { $('#lf').hidden = true; } }
+  async function loadLf() { if (appsInfo.managed) return; try { const v = await api('/leadfinder'); paintLf(v); await loadRouter(v); } catch { $('#lf').hidden = true; } }
 
   // ---------- Lead Router (n8n) ----------
   let rtCols = [];
@@ -659,6 +659,8 @@
     if (next && /^\/(dm|scheduler|linkedin|whatsapp|facebook|reddit|locked|clients)[\w./?=&#-]*$/.test(next)) return location.replace(next);
     appsInfo = (await safe(get('/api/apps'))) || appsInfo;
     $('#clients-link').hidden = !appsInfo.clients;
+    // Reminders, Telegram, LeadFinder and n8n are the owner's tools: clients and people on a trial never see them.
+    $('#reminders').hidden = $('#lf').hidden = !!appsInfo.managed;
     showTrial(appsInfo.trial);
     if (next && /^\/(dm|scheduler|linkedin|whatsapp|facebook|reddit)\/[\w./?=&#-]*$/.test(next)) return location.replace(next);
     $('#login').hidden = true;

@@ -436,9 +436,12 @@
   setInterval(() => { if (!$('#app').hidden && visible()) refreshChrome(); }, 60000);
   document.addEventListener('visibilitychange', () => { if (visible() && !$('#app').hidden) refreshChrome(); });
 
+  let CLIENT = false; // a client's (or trial) workspace: no owner tooling, no Meta app or server setup
   async function start() {
     const s = await fetch('/api/session').then((r) => r.json());
     if (!s.loggedIn) return showLogin();
+    CLIENT = !!(await api('/apps').catch(() => null))?.managed;
+    if (CLIENT) PAGES.settings.sub = 'Safety limits and how comments are collected.';
     $('#login').hidden = true;
     $('#app').hidden = false;
     const q = new URLSearchParams(location.search);
@@ -452,9 +455,9 @@
 
   function openConnect() {
     const box = openModal(`${modalHead('Connect your Instagram account')}
-      <p>Sign in with Instagram or Facebook, choose your business portfolio and tick your Instagram account. Alternatively, paste a token generated under <i>API setup with Unified login → Generate access tokens</i> in the Meta App Dashboard.</p>
+      <p>Sign in with Instagram or Facebook, choose your business portfolio and tick your Instagram account.${CLIENT ? '' : ' Alternatively, paste a token generated under <i>API setup with Unified login → Generate access tokens</i> in the Meta App Dashboard.'}</p>
       <div class="row" style="margin-bottom:16px"><a class="btn primary" href="/auth/instagram">Connect Instagram account</a></div>
-      <form id="token-form" class="row"><input name="token" placeholder="…or paste an access token" style="flex:1;min-width:220px" autocomplete="off"><button class="btn">Save token</button></form>`);
+      ${CLIENT ? '<details><summary class="muted">I was given a connection key</summary><div style="height:12px"></div>' : ''}<form id="token-form" class="row"><input name="token" placeholder="${CLIENT ? 'Connection key' : '…or paste an access token'}" style="flex:1;min-width:220px" autocomplete="off"><button class="btn">${CLIENT ? 'Connect' : 'Save token'}</button></form>${CLIENT ? '</details>' : ''}`);
     $('#token-form', box).onsubmit = run(async (e) => {
       e.preventDefault();
       await api('/account/token', { method: 'POST', body: { token: e.target.token.value } });
@@ -604,10 +607,10 @@
     const upcoming = ov.upcoming;
     const refreshAfter = () => reload();
 
-    const steps = [
+    const allSteps = [
       { t: 'Connect your Instagram account', ok: !!a, body: () => a
-          ? `<p>Connected as <b>@${esc(a.username)}</b> · ${num(a.followers)} followers.</p><p class="muted">${tokenNote}</p>
-             <div class="row"><button class="btn" id="d-resub" type="button">Check webhooks</button><a class="btn" href="/auth/instagram">Reconnect</a><button class="btn danger" id="d-disc" type="button">Disconnect</button></div>`
+          ? `<p>Connected as <b>@${esc(a.username)}</b> · ${num(a.followers)} followers.</p>${CLIENT ? '' : `<p class="muted">${tokenNote}</p>`}
+             <div class="row">${CLIENT ? '' : '<button class="btn" id="d-resub" type="button">Check webhooks</button>'}<a class="btn" href="/auth/instagram">Reconnect</a><button class="btn danger" id="d-disc" type="button">Disconnect</button></div>`
           : '<p>No Instagram account is connected yet.</p><a class="btn primary" href="/auth/instagram">Connect Instagram account</a>' },
       { t: 'Configure Meta App & permissions', ok: !!metaReady, body: () => `<p>${metaReady ? 'Meta app ID, app secret and login configuration ID are set.' : 'Set <code>META_APP_ID</code>, <code>META_APP_SECRET</code> and <code>META_CONFIG_ID</code> in <code>.env</code>, then restart.'}</p>
           <p class="muted">Login configuration permissions:</p><div class="row">${c.permissions.map((p) => `<code>${esc(p)}</code>`).join(' ')}</div>
@@ -629,6 +632,11 @@
           ${a ? `<button class="btn" id="d-resub" type="button">${ic('refresh')}Check now</button>` : ''}` },
       { t: 'Run a test DM from another account', ok: ov.sent.value > 0, body: () => `<p>${ov.sent.value > 0 ? `An automation reply was sent in the last ${ov.days} days — it works.` : 'Send your account a DM from a different Instagram account whose text matches one of your automations.'}</p>
           <p class="muted">The Overview then shows the message under <i>Recent Activity</i>. The account must have messaged you in the last 24 hours before you can reply by hand.</p>` },
+    ];
+    const steps = !CLIENT ? allSteps : [
+      allSteps[0],
+      { t: 'Create your first automation', ok: rules.length > 0, body: () => `<p>${rules.length ? `You have ${rules.length} automation${rules.length === 1 ? '' : 's'}.` : 'Choose a word people send you, and the reply they should get.'}</p><a class="btn ${rules.length ? '' : 'primary'}" href="#rules">Open automations</a>` },
+      allSteps.at(-1),
     ];
     const done = steps.filter((x) => x.ok).length;
 
@@ -1332,7 +1340,7 @@
 
   views.settings = async () => {
     const g = gen;
-    const [s, wh, nx, ml] = await Promise.all([api('/settings'), api('/integrations/webhook'), api('/integrations/n8n'), api('/mail').catch(() => null)]);
+    const [s, wh, nx, ml] = await Promise.all([api('/settings'), ...(CLIENT ? [] : [api('/integrations/webhook'), api('/integrations/n8n'), api('/mail').catch(() => null)])]);
     if (g !== gen) return;
     main.innerHTML = `
       <form class="card form" id="settings-form" style="max-width:660px">
@@ -1340,14 +1348,14 @@
         <label>Maximum replies per hour <span class="hint">A safety cap. Extra replies wait in the queue instead of being dropped.</span><input type="number" name="dm_hourly_limit" min="1" max="1000" value="${s.dm_hourly_limit}"></label>
         <label>Pause automation after I reply by hand (minutes) <span class="hint">When you answer someone from the Instagram app, automations stay quiet in that chat for this long. 0 turns this off.</span><input type="number" name="human_pause_min" min="0" max="10080" value="${s.human_pause_min}"></label>
         <label>Maximum automated replies per person per hour <span class="hint">Stops a loop with another auto-responder, or one person triggering endless replies.</span><input type="number" name="contact_hourly_limit" min="1" max="100" value="${s.contact_hourly_limit}"></label>
-        <label class="check"><input type="checkbox" class="switch" name="poll_comments" ${s.poll_comments ? 'checked' : ''}> Check for new comments through the API</label>
-        <p class="hint">Comment webhooks only work once Meta grants your app Advanced Access. Until then this check finds new comments by itself. Leaving it on with webhooks is safe: each comment is handled once.</p>
+        <label class="check"><input type="checkbox" class="switch" name="poll_comments" ${s.poll_comments ? 'checked' : ''}> ${CLIENT ? 'Check my posts for new comments' : 'Check for new comments through the API'}</label>
+        <p class="hint">${CLIENT ? 'Needed for automations that reply to comments.' : `Comment webhooks only work once Meta grants your app Advanced Access. Until then this check finds new comments by itself. Leaving it on with webhooks is safe: each comment is handled once.`}</p>
         <div class="cols">
           <label>Check every (seconds)<input type="number" name="poll_interval_sec" min="30" max="3600" value="${s.poll_interval_sec}"></label>
           <label>Recent posts to watch<input type="number" name="poll_media_count" min="1" max="50" value="${s.poll_media_count}"></label>
         </div>
         <div class="row"><button class="btn primary">Save settings</button></div>
-      </form>
+      </form>${CLIENT ? '' : `
       <form class="card form" id="n8n-form" style="max-width:660px;margin-top:20px">
         <h3 style="margin:0">One-click n8n setup</h3>
         <p class="hint">Creates the <b>DM Autopilot → Leads Sheet</b> workflow in your n8n, publishes it and connects it here. Running it again updates the same workflow. Before the first run: in n8n create an API key (<b>Settings → n8n API</b>) and connect Google once (<b>Credentials → Google Sheets OAuth2</b>). The sheet needs a tab named <code>Leads</code> with headers Time | Event | Username | Name | IGSID | Text.</p>
@@ -1376,8 +1384,8 @@
           ? `<p class="hint">From <code>${esc(ml.from)}</code>${ml.alertTo.length ? ` to <code>${ml.alertTo.map(esc).join(', ')}</code>` : ' · <span style="color:var(--bad,#ef4444)">no ALERT_EMAIL set, so alerts have nowhere to go</span>'}</p>
              ${ml.alertTo.length ? '<div class="row"><button type="button" class="btn" id="mail-test">Send test email</button></div>' : ''}`
           : '<p class="hint">Email is not set up yet.</p>'}
-      </div>` : ''}`;
-    $('#n8n-form').onsubmit = run(async (e) => {
+      </div>` : ''}`}`;
+    if (!CLIENT) $('#n8n-form').onsubmit = run(async (e) => {
       e.preventDefault();
       const f = e.target;
       const btn = $('#n8n-go');
@@ -1394,7 +1402,7 @@
       await api('/integrations/n8n/disconnect', { method: 'POST' });
       route();
     }, 'n8n setup forgotten');
-    $('#hook-form').onsubmit = run(async (e) => {
+    if (!CLIENT) $('#hook-form').onsubmit = run(async (e) => {
       e.preventDefault();
       const f = e.target;
       await api('/integrations/webhook', { method: 'PUT', body: { url: f.url.value.trim(), events: [...f.querySelectorAll('input[name=ev]:checked')].map((i) => i.value) } });

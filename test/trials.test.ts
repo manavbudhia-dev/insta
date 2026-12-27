@@ -229,6 +229,16 @@ test('a trial instance starts with 14 days and only the trial tools', async () =
   assert.equal((await call(MAIN, mc, 'GET', '/api/apps')).json.trial, null);
 });
 
+test('a client instance does not offer the owner\'s tooling', async () => {
+  for (const p of ['/api/leadfinder', '/api/leadfinder/router', '/api/reminders', '/api/integrations/webhook', '/api/integrations/n8n', '/api/mail']) {
+    assert.equal((await call(CLIENT, cc, 'GET', p)).status, 404, p);
+    assert.equal((await call(MAIN, mc, 'GET', p)).status, 200, p);
+    assert.equal((await call(CLIENT, '', 'GET', p)).status, 401, p);
+  }
+  assert.equal((await call(CLIENT, cc, 'POST', '/api/reminders/telegram', { token: 'x' })).status, 404);
+  assert.equal((await call(CLIENT, cc, 'GET', '/api/settings')).status, 200);
+});
+
 test('Instagram login on a client goes through the main instance and stays in one browser', async () => {
   const start = await call(CLIENT, cc, 'GET', '/auth/instagram');
   const to = new URL(start.res.headers.get('location')!);

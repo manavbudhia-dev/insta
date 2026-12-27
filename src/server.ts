@@ -168,6 +168,9 @@ app.get('/auth/trial', (req, res) => {
 });
 
 // Email (Resend): whether it is set up, and a test message to the alert address.
+// The owner's own tooling. A client's instance neither shows these nor answers them.
+app.use(['/api/leadfinder', '/api/reminders', '/api/integrations', '/api/mail'], requireLogin, (_req, res, next) =>
+  managed() ? void res.status(404).json({ error: 'Not available here' }) : next());
 app.get('/api/mail', requireLogin, (_req, res) => void res.json({ configured: mailConfigured(), from: config.mailFrom || null, alertTo: alertRecipients() }));
 app.post('/api/mail/test', requireLogin, async (_req, res) => {
   if (!mailConfigured()) return void res.status(400).json({ error: 'Set RESEND_API_KEY and MAIL_FROM in .env first.' });
