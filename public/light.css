@@ -32,3 +32,14 @@ body { background: radial-gradient(1100px 520px at 12% -10%, rgba(124, 92, 255, 
 .phone .ph-msg { background: #fff; color: #111b21; }
 .phone .ph-msg span[style*="#53bdeb"] { color: #027eb5 !important; }
 .wa .avatar { color: #fff !important; }
+
+/* ---------- home page (overview.css): its light colours are chosen by hand ---------- */
+html .ov {
+  --o-bg: #f5f5fe; --o-card: #fff; --o-line: #dddbee; --o-text: #0a091c; --o-sub: #47455f;
+  --o-accent: #6300dc; --o-solid: #6300dc; --o-soft: #f1ecfe; --o-cal: #e8defd;
+  --o-ok: #0a8429; --o-okbg: #dcfce2; --o-warn: #935200; --o-warnbg: #fff0cf; --o-bad: #c01440; --o-badbg: #ffe3e8;
+  --o-green: #0b7628; --o-greensoft: #e8fced; --o-a1: #a272f7; --o-a2: #7a33ea; --o-a3: #bb95fb; --o-bubble: #b5ecc3;
+  --m-w: #fff; --m-wa: #1fbd45; --m-li: #0a66c2; --m-fb: #0866ff; --m-rd: #ff4500;
+  --m-ig: radial-gradient(circle at 25% 105%, #ffd45c 0, #ff8a2b 24%, #f5264f 48%, #c81a9b 72%, #8a24d6 100%);
+}
+.ov-btn.solid { color: #fff; }

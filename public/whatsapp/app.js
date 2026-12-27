@@ -1167,6 +1167,7 @@
     try {
       if (t === 'inbox') await inbox(decodeURIComponent(location.hash.split('/')[1] || '') || null);
       else await views[t]();
+      if (location.hash === '#rules/new') { history.replaceState(null, '', '#rules'); ruleForm(); } // "Create rule" on the home page
     } catch (e) {
       main.innerHTML = `<div class="panel empty">${esc(e.message)}</div>`;
     }

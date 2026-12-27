@@ -3,7 +3,7 @@
  * gets a light version by itself. Colours are remapped by what they are used for (background, text, border, shadow).
  * What the rules below get wrong is corrected by hand in public/light.css.
  *
- * The choice lives in the "theme" cookie (set by public/theme.js). A light page asks for its stylesheets with
+ * The choice lives in the "theme" cookie (set by public/theme.js); without one, pages are light. A light page asks for its stylesheets with
  * "?theme=light", so the two versions never share a cache entry.
  */
 import fs from 'node:fs';
@@ -151,7 +151,8 @@ function converted(file: string, convert: (s: string) => string): string {
   return text;
 }
 
-export const wantsLight = (req: Request) => /(?:^|;\s*)theme=light(?:;|$)/.test(req.headers.cookie ?? '');
+/** Light unless the person switched to dark. */
+export const wantsLight = (req: Request) => !/(?:^|;\s*)theme=dark(?:;|$)/.test(req.headers.cookie ?? '');
 
 /** Serves the light version of our own pages and stylesheets. Everything else passes through untouched. */
 export function theme(publicDir: string) {

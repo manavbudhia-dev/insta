@@ -13,8 +13,10 @@ One self-hosted platform, one login, one deploy:
 - **Facebook Pages** (`/facebook/`) and **Reddit** (`/reddit/`): schedule posts next to everything else.
   See [Facebook and Reddit schedulers](#facebook-and-reddit-schedulers).
 
-Sign in once with `ADMIN_PASSWORD` on the **home page** (`/`). It shows one card per mini app with live numbers, the
-content calendar for every scheduler, a "Needs attention" list and the next scheduled posts on all platforms:
+Sign in once with `ADMIN_PASSWORD` on the **home page** (`/`). **Overview** shows your automation
+apps, workspace activity (what needs attention, upcoming posts) and your schedulers with live numbers. **Apps** lists every
+app and **Calendar** holds the content calendar for all schedulers. You also get **Tools** (reminders, LeadFinder); clients get
+**Billing** (their trial or plan, and what they can add). Team, Clients and Sign out are in the account menu. Pages are light unless you switch to dark:
 
 | Mini app | Address | What's in it |
 |---|---|---|
@@ -25,7 +27,7 @@ content calendar for every scheduler, a "Needs attention" list and the next sche
 | Facebook Scheduler | `/facebook/` | New post, posts, settings |
 | Reddit Scheduler | `/reddit/` | New post, posts, settings |
 
-The home page also has **Reminders**: connect your own Telegram bot there and reminders, failed posts, expiring LinkedIn
+**Tools** has **Reminders**: connect your own Telegram bot there and reminders, failed posts, expiring LinkedIn
 connections and sign-in alerts are sent to it. The same bot is used by the Lead Router.
 
 Every mini app has **All apps** to go back home. Old links such as `/#inbox` still work and open the right mini app.
@@ -252,7 +254,7 @@ On your main dashboard, **Clients** (top right of the home page, at `/clients`) 
 each tool: Instagram DMs, Instagram Scheduler, LinkedIn, WhatsApp, Facebook and Reddit. A tool
 added by an update starts locked for clients whose switches you have already changed. A switch takes effect at once, without a restart.
 
-- A switched-off tool stays on the client's home page as **Locked**, with what it does and an **Unlock** button. The
+- A switched-off tool stays on the client's home page under **Explore more apps** with a lock and **View plans**. Without any scheduler, their Calendar shows the month and how to unlock it. The
   message and contact on that page (a WhatsApp number opens a chat, an email opens a mail, or a link) are set once
   at the top of the Clients page for all clients.
 - Locked means locked: its pages show the unlock screen, its API answers 403, and its background work (auto-replies,
@@ -360,7 +362,7 @@ What gets emailed: every new dashboard sign-in (method, IP, browser), 8 wrong pa
 
 ## Calendar and Insights
 
-The **home page** has the shared content calendar: every scheduler together, with a switch per platform. Drag any scheduled post to another day to move it. **+** on a day asks which
+**Calendar** on the home page is the shared content calendar: every scheduler together, with a switch per platform. Drag any scheduled post to another day to move it. **+** on a day asks which
 platform; Instagram posts open in the Instagram Scheduler's form, LinkedIn posts in the LinkedIn composer. The LinkedIn
 app's **Calendar** tab opens it filtered to LinkedIn (`/#calendar/linkedin`).
 
@@ -435,7 +437,7 @@ section; the Instagram dashboard still needs `ADMIN_PASSWORD`.
 
 ### AI content studio (home page)
 
-The home page has an **AI content studio** for LinkedIn, built on Auto content:
+The home page's **Calendar** tab has an **AI content studio** for LinkedIn, built on Auto content:
 
 - **Write a post:** type an idea, get 1 to 3 versions in your voice, edit, then *Schedule* (next free slot), *Pick a time*
   or *Save as draft*.
@@ -627,7 +629,7 @@ Everyone who DMs you, comments on a post or messages your WhatsApp number can be
 find their email.
 
 1. In LeadFinder open **Automation → Get leads from your other apps → Create Autopilot key**.
-2. On this app's home page, under **Send leads to LeadFinder**, paste the LeadFinder address and the key and press
+2. On this app's home page, open **Tools** and under **Send leads to LeadFinder**, paste the LeadFinder address and the key and press
    **Connect** (it checks both). Pick Instagram, WhatsApp or both.
 3. Optional: **Send people from the last 90 days** sends the contacts you already have.
 

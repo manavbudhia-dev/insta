@@ -38,14 +38,14 @@ test('data: URLs and media queries survive', () => {
 });
 
 test('pages follow the cookie; dark stays byte for byte as written', async () => {
-  const dark = await (await get('/')).text();
+  const dark = await (await get('/', 'theme=dark')).text();
   assert.ok(!dark.includes('light.css') && dark.includes('/theme.js'));
-  const res = await get('/', 'a=1; theme=light');
+  const res = await get('/'); // light is the default
   const light = await res.text();
   assert.match(light, /<html data-theme="light"/);
   assert.match(light, /home\.css\?theme=light/);
   assert.match(res.headers.get('vary') ?? '', /Cookie/);
-  const page = await (await get('/linkedin/queue.html')).text();
+  const page = await (await get('/linkedin/queue.html', 'a=1; theme=dark')).text();
   assert.ok(!page.includes('data-theme="light"'));
   assert.notEqual(await (await get('/home.css?theme=light')).text(), await (await get('/home.css')).text());
 });
