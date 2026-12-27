@@ -90,3 +90,5 @@ details.trial-step { display: block; }
 .trial-step .trial-code { margin-top: 8px; }
 .trial-step a.btn { width: 100%; }
 .trial-step #ig-wait { margin-top: 10px; }
+.trial-card .trial-switch { margin: 0; font-size: 13.5px; color: var(--muted); overflow-wrap: anywhere; }
+.linkish { border: 0; background: none; padding: 4px; font: inherit; color: var(--accent-2); text-decoration: underline; cursor: pointer; }

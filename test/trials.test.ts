@@ -68,7 +68,7 @@ before(async () => {
 });
 after(() => { for (const p of procs) p.kill(); resend.close(); fs.rmSync(tmp, { recursive: true, force: true }); });
 
-const linkFor = (email: string) => /\/trial\/setup#([\w-]{43})/.exec(mails.filter((m) => m.to[0] === email).at(-1)?.text ?? '')?.[1] ?? '';
+const linkFor = (email: string) => /\/trial\/setup#([\w-]{43})/.exec(mails.filter((m) => m.to[0] === email && m.text.includes('/trial/setup#')).at(-1)?.text ?? '')?.[1] ?? '';
 const step = (p: string, token: string, body: any = {}) => call(MAIN, '', 'POST', `/api/trial${p}`, { token, ...body });
 const mdb = <T>(fn: (d: Database.Database) => T): T => { const d = new Database(path.join(mainDir, 'app.db')); try { return fn(d); } finally { d.close(); } };
 const sign = (raw: string) => 'sha256=' + crypto.createHmac('sha256', 'x'.repeat(20)).update(raw).digest('hex');
@@ -90,7 +90,10 @@ test('email check: format, typos, throwaway inboxes, domains without email', asy
 
 test('step 1: only a link is emailed, nothing starts, limits hold', async () => {
   assert.deepEqual((await call(MAIN, '', 'GET', '/api/trial')).json, { open: true, days: 14, contact: 'hello@zealcoder.in' });
-  for (const p of ['/trial', '/trial/setup']) assert.equal((await fetch(MAIN + p)).status, 200);
+  for (const p of ['/register', '/trial/setup']) assert.equal((await fetch(MAIN + p)).status, 200);
+  assert.equal((await call(MAIN, '', 'GET', '/trial')).res.headers.get('location'), '/register', 'closed until registered');
+  assert.equal((await fetch(MAIN + '/trial.html')).status, 404);
+  assert.equal((await call(MAIN, '', 'POST', '/api/trial/state', {})).status, 401);
   assert.equal((await call(CLIENT, '', 'POST', '/api/trial', { name: 'a', email: 'a@gmail.com' })).status, 404, 'not on client instances');
   const ok = { name: 'Meera', business: 'Sweet Bakes', email: 'Meera.Shah@Gmail.com' };
   for (const name of ['', { a: 1 }, 'Win at http://x.io', 'visit evil.com now']) assert.equal((await signup({ ...ok, name }, '2.0.0.1')).status, 400, String(name));
@@ -169,6 +172,30 @@ test('the server creates it; a failure can be retried; one click opens the dashb
   assert.equal((await fetch(MAIN + new URL(url).pathname + new URL(url).search, { redirect: 'manual' })).headers.get('set-cookie'), null, 'not on the main instance');
   const l = (await call(MAIN, mc, 'GET', '/api/trials')).json;
   assert.deepEqual([l.requests[0].status, l.requests[0].ig_ok, l.requests[0].token_hash, l.active], ['ready', 1, undefined, 1]);
+});
+
+test('after registering, /trial opens in that browser; sign in and out', async () => {
+  const token = linkFor('meera.shah@gmail.com');
+  const cookie = (await step('/state', token)).res.headers.get('set-cookie')!.split(';')[0];
+  assert.match(cookie, /^trial_session=[\w-]{43}$/);
+  assert.equal((await call(MAIN, cookie, 'GET', '/trial')).status, 200);
+  assert.equal((await call(MAIN, cookie, 'GET', '/register')).res.headers.get('location'), '/trial');
+  const s = await call(MAIN, cookie, 'POST', '/api/trial/state', {});
+  assert.deepEqual([s.json.status, s.json.email, s.res.headers.get('set-cookie')], ['ready', 'meera.shah@gmail.com', null]);
+  assert.match((await call(MAIN, cookie, 'POST', '/api/trial/open', {})).json.url, /\/auth\/trial\?t=/);
+  assert.equal((await call(MAIN, cookie, 'GET', '/api/session')).json.loggedIn, false, 'not a dashboard login');
+  assert.equal((await call(MAIN, cookie, 'GET', '/api/trials')).status, 401);
+  // Sign in from another device: a link by email, and the same answer for an unknown address.
+  mdb((d) => d.prepare('UPDATE trial_requests SET mails = 0, mailed_at = 0').run());
+  const n = mails.length;
+  const ask = (email: string) => call(MAIN, '', 'POST', '/api/trial/signin', { email }, { 'X-Forwarded-For': '5.0.0.1' });
+  assert.deepEqual((await ask('nobody@gmail.com')).json, { ok: true });
+  assert.equal(mails.length, n);
+  assert.deepEqual((await ask('meerashah@gmail.com')).json, { ok: true });
+  assert.equal(mails.at(-1).subject, 'Your link to Autopilot');
+  assert.equal((await step('/state', linkFor('meera.shah@gmail.com'))).json.status, 'ready');
+  await call(MAIN, cookie, 'POST', '/api/trial/signout', {});
+  assert.equal((await call(MAIN, cookie, 'GET', '/trial')).res.headers.get('location'), '/register');
 });
 
 test('typed usernames, and approval by the owner once the places are taken', async () => {

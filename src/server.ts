@@ -26,7 +26,7 @@ import { startSocial, stopSocial } from './social/scheduler.js';
 import { PLATFORMS } from './social/store.js';
 import { theme, themedPages } from './theme.js';
 import { initTrial, startTrialMails } from './trial.js';
-import { startTrialAlerts, trialSignup, trialsOpen, trialsRouter } from './trials.js';
+import { isRegistered, startTrialAlerts, trialSignup, trialsOpen, trialsRouter } from './trials.js';
 import { receiveWebhook, verifyWebhook } from './webhook.js';
 
 assertConfig();
@@ -236,7 +236,17 @@ app.get(['/dm', '/dm/'], locked('dm', () => false), (_req, res) => res.sendFile(
 app.get(['/scheduler', '/scheduler/'], locked('scheduler', () => false), (_req, res) => res.sendFile(path.join(publicDir, 'index.html')));
 app.get('/locked', (_req, res) => res.sendFile(path.join(publicDir, 'locked.html')));
 app.get('/trial/setup', (_req, res) => res.sendFile(path.join(publicDir, 'trial-setup.html')));
-app.get('/trial', (_req, res) => res.sendFile(path.join(publicDir, 'trial.html')));
+// The trial page is only for people who registered; everyone else registers first.
+app.get('/trial', (req, res) => {
+  res.setHeader('Cache-Control', 'no-store');
+  if (isRegistered(req)) res.sendFile(path.join(publicDir, 'trial-setup.html'));
+  else res.redirect('/register');
+});
+app.get('/register', (req, res) => {
+  res.setHeader('Cache-Control', 'no-store');
+  if (isRegistered(req)) res.redirect('/trial');
+  else res.sendFile(path.join(publicDir, 'register.html'));
+});
 app.get('/clients', (_req, res) => res.sendFile(path.join(publicDir, 'clients.html')));
 app.use(themedPages(publicDir));
 app.use(express.static(publicDir, { extensions: ['html'], index: false }));

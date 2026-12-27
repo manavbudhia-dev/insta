@@ -1,6 +1,7 @@
 /**
- * Free trials, owner side (main instance only). A person gives name and email at /trial, opens the link we email them
- * (that proves the address), then picks their Instagram account on /trial/setup: by sending us a code as a DM, which
+ * Free trials, owner side (main instance only). A person registers with name and email at /register and opens the link
+ * we email them (that proves the address and signs this browser in to /trial, which is closed to everyone else), then
+ * picks their Instagram account there: by sending us a code as a DM, which
  * tells us their username, or by typing it. The trial starts by itself while there is room (TRIAL_MAX_ACTIVE); after
  * that it waits for the owner's Approve on the Clients page. Also alerts the owner when a trial is about to end.
  * The app never creates instances itself: an approved request waits here until scripts/client.sh trials, on the
@@ -106,10 +107,10 @@ function limited(key: string, max: number): boolean {
 const line = (v: unknown, max: number) => (typeof v === 'string' ? v : '').replace(/[\u0000-\u001f\u007f]+/g, ' ').trim().slice(0, max);
 const sha = (v: string) => crypto.createHash('sha256').update(v).digest('hex');
 class Bad extends Error { constructor(message: string, readonly status = 400) { super(message); } }
-const wrap = (fn: (req: express.Request) => unknown): express.RequestHandler => async (req, res) => {
+const wrap = (fn: (req: express.Request, res: express.Response) => unknown): express.RequestHandler => async (req, res) => {
   try {
     if (!trialsOpen()) throw new Bad('Free trials are not open right now.', 404);
-    res.json(await fn(req));
+    res.json(await fn(req, res));
   } catch (e) {
     const known = e instanceof Bad;
     if (!known) log('error', `Trial signup: ${redact((e as Error).message)}`);
@@ -134,8 +135,8 @@ async function sendLink(r: TrialRequest): Promise<void> {
   try {
     // After the #, so the token never reaches a server log.
     await sendMail({
-      to: r.email, tag: 'trial', replyTo: contact(), subject: 'Confirm your email to start your Autopilot trial',
-      text: `Hi ${r.name},\n\nOpen this link to confirm your email and start your free trial:\n${config.baseUrl}/trial/setup#${token}\n\nIt works for 24 hours. If you did not ask for this, ignore this email and nothing happens.`,
+      to: r.email, tag: 'trial', replyTo: contact(), subject: r.email_ok ? 'Your link to Autopilot' : 'Confirm your email to start your Autopilot trial',
+      text: `Hi ${r.name},\n\n${r.email_ok ? 'Open this link to go to your trial:' : 'Open this link to confirm your email and start your free trial:'}\n${config.baseUrl}/trial/setup#${token}\n\nIt works for 24 hours. If you did not ask for this, ignore this email and nothing happens.`,
     });
   } catch (e) {
     log('warn', `Trial link could not be emailed: ${redact((e as Error).message)}`);
@@ -173,11 +174,53 @@ trialSignup.post('/', wrap(async (req) => {
   return { ok: true };
 }));
 
+// Registered before, on another device or signed out: the same kind of link. The answer never says whether we know the address.
+trialSignup.post('/signin', wrap(async (req) => {
+  const email = line(req.body?.email, 201).toLowerCase();
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) throw new Bad('Please check the email address.');
+  if (limited(`ip:${req.ip}`, num('TRIAL_SIGNUPS_PER_HOUR', 8))) throw new Bad('Too many requests from here. Please try again in an hour.', 429);
+  const r = db.prepare("SELECT * FROM trial_requests WHERE email_key = ? AND status != 'declined' ORDER BY id DESC LIMIT 1").get(emailKey(email)) as TrialRequest | undefined;
+  if (r) await sendLink(r).catch((e) => log('warn', `Trial sign-in link: ${redact((e as Error).message)}`));
+  return { ok: true };
+}));
+trialSignup.post('/signout', wrap((req, res) => {
+  const c = cookieOf(req);
+  if (c) db.prepare('DELETE FROM trial_sessions WHERE hash = ?').run(sha(c));
+  setCookie(res, '', 0);
+  return { ok: true };
+}));
+
 // ---------- step 2, with the emailed link ----------
 const CODE_CHARS = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 const newCode = () => Array.from({ length: 6 }, () => CODE_CHARS[crypto.randomInt(CODE_CHARS.length)]).join('');
 
+// Whoever opened the link stays signed in to /trial in that browser. Only a hash of the cookie is stored.
+db.exec('CREATE TABLE IF NOT EXISTS trial_sessions (hash TEXT PRIMARY KEY, request_id INTEGER NOT NULL, until INTEGER NOT NULL)');
+const SESSION_MS = 60 * 24 * HOUR;
+const COOKIE = 'trial_session';
+const cookieOf = (req: express.Request) => new RegExp(`(?:^|;\\s*)${COOKIE}=([\\w-]{43})(?:;|$)`).exec(req.headers.cookie ?? '')?.[1];
+const setCookie = (res: express.Response, value: string, maxAge: number) =>
+  void res.append('Set-Cookie', `${COOKIE}=${value}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${maxAge}${config.baseUrl.startsWith('https://') ? '; Secure' : ''}`);
+function registered(req: express.Request): TrialRequest | undefined {
+  const c = cookieOf(req);
+  if (!c || !trialsOpen()) return undefined;
+  return db.prepare("SELECT r.* FROM trial_sessions s JOIN trial_requests r ON r.id = s.request_id WHERE s.hash = ? AND s.until > ? AND r.status != 'declined'").get(sha(c), Date.now()) as TrialRequest | undefined;
+}
+export const isRegistered = (req: express.Request) => !!registered(req);
+function remember(req: express.Request, res: express.Response, r: TrialRequest): void {
+  if (registered(req)?.id === r.id) return;
+  const value = crypto.randomBytes(32).toString('base64url');
+  db.prepare('DELETE FROM trial_sessions WHERE until < ? OR request_id NOT IN (SELECT id FROM trial_requests)').run(Date.now());
+  db.prepare('INSERT INTO trial_sessions (hash, request_id, until) VALUES (?, ?, ?)').run(sha(value), r.id, Date.now() + SESSION_MS);
+  setCookie(res, value, SESSION_MS / 1000);
+}
+
 function byToken(req: express.Request): TrialRequest {
+  if (!req.body?.token) {
+    const r = registered(req);
+    if (r) return r;
+    throw new Bad('Please register or sign in first.', 401);
+  }
   const t = typeof req.body?.token === 'string' ? req.body.token : '';
   const r = /^[\w-]{43}$/.test(t) ? (db.prepare('SELECT * FROM trial_requests WHERE token_hash = ? AND token_until > ?').get(sha(t), Date.now()) as TrialRequest | undefined) : undefined;
   if (!r) throw new Bad('This link has expired. Ask for a new one.', 410);
@@ -212,8 +255,9 @@ function view(r: TrialRequest) {
 }
 
 // Opening the link proves the address. The page also calls this to see whether a code has arrived or the setup is done.
-trialSignup.post('/state', wrap((req) => {
+trialSignup.post('/state', wrap((req, res) => {
   const r = byToken(req);
+  if (req.body?.token) remember(req, res, r);
   if (!r.email_ok) {
     db.prepare('UPDATE trial_requests SET email_ok = 1 WHERE id = ?').run(r.id);
     r.email_ok = 1;

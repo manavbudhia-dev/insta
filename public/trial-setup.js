@@ -1,7 +1,7 @@
-/* Second step of a free trial, opened from the emailed link. The token stays after the # and is only ever sent in a request body. */
+/* The trial page. The emailed link brings a token after the #, only ever sent in a request body; after that a cookie knows this browser. */
 (() => {
   const $ = (s) => document.querySelector(s);
-  const token = location.hash.slice(1);
+  let token = location.hash.slice(1);
   const PAGES = ['loading', 'setup', 'working', 'ready', 'waiting', 'expired'];
   const show = (id) => { for (const x of PAGES) $('#' + x).hidden = x !== id; };
   const say = (el, msg) => { el.textContent = msg; el.hidden = !msg; };
@@ -45,7 +45,14 @@
     }
   }
   async function poll() {
-    try { render(await api('/state')); } catch (e) {
+    try {
+      const s = await api('/state');
+      if (token) { token = ''; history.replaceState(null, '', '/trial'); } // signed in now: a refresh or bookmark works too
+      $('#who').textContent = s.email;
+      $('#account').hidden = false;
+      render(s);
+    } catch (e) {
+      if (e.status === 401) return location.replace('/register');
       if (e.status === 410 || e.status === 404) { if (e.status === 404) $('#expired-text').textContent = e.message; return show('expired'); }
       if (!$('#loading').hidden) $('#loading p').textContent = e.message;
       again(8000);
@@ -73,5 +80,8 @@
     $('#open-app').disabled = true;
     try { location.href = (await api('/open')).url; } catch (x) { say($('#open-error'), x.message); $('#open-app').disabled = false; }
   };
-  if (token) poll(); else show('expired');
+  $('#signout').onclick = async () => {
+    try { await api('/signout'); location.replace('/register'); } catch { /* still signed in */ }
+  };
+  poll();
 })();
