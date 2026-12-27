@@ -206,7 +206,9 @@ How it fits together:
 ### Free trials
 
 1. At `https://insta.zealcoder.in/register` a person gives their name and email and gets a link by email. `/trial` itself
-   opens only after registering; that browser then stays signed in for 60 days, and "Sign in" emails a new link. Throwaway
+   opens only after registering; that browser then stays signed in for 60 days, and "Sign in" emails a new link.
+   With Google sign-in set up, **Continue with Google** does both in one step, also from your own login page: an address
+   that is not in `GOOGLE_ALLOWED_EMAILS` goes to its trial, and never into your dashboard. Throwaway
    addresses, typos and domains without email are refused.
 2. The link proves the address. On the next page they pick their Instagram account: by sending a code as a DM to your
    connected account (this tells the app their username), or by typing it. The WhatsApp number is optional; with a real

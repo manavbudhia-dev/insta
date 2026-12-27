@@ -1,6 +1,7 @@
 /**
  * "Continue with Google" for the dashboard (OAuth 2.0 authorization code flow with PKCE, no extra packages).
- * Only the addresses or @domains in GOOGLE_ALLOWED_EMAILS get in; everyone else is turned away.
+ * Only the addresses or @domains in GOOGLE_ALLOWED_EMAILS get into this dashboard. While free trials are open, anyone
+ * else lands on their own trial (see trialGoogle); otherwise they are turned away.
  *
  * Google Cloud Console → APIs & Services → Credentials → OAuth client ID (type "Web application"):
  *   Authorized redirect URI:  <BASE_URL>/auth/google/callback
@@ -11,6 +12,7 @@ import { checkToken, makeToken, safePicture, startSession } from './auth.js';
 import { config, googleConfigured } from './config.js';
 import { log, redact } from './db.js';
 import { notifyOwner } from './mail.js';
+import { trialGoogle } from './trials.js';
 
 const STATE_COOKIE = 'g_oauth';
 const COOKIE_PATH = '/auth/google';
@@ -22,7 +24,7 @@ export const redirectUri = () => `${config.baseUrl}${COOKIE_PATH}/callback`;
 /** Where to land after signing in: same-site app paths only, never another host. */
 export function safeNext(v: unknown): string {
   const s = String(v ?? '');
-  return /^\/(dm|scheduler|linkedin|whatsapp|locked|clients)(\/[\w./?=&#-]*)?$/.test(s) && !s.startsWith('//') ? s : '/';
+  return /^\/(dm|scheduler|linkedin|whatsapp|locked|clients|trial)(\/[\w./?=&#-]*)?$/.test(s) && !s.startsWith('//') ? s : '/';
 }
 
 /** Exact address match, or a domain entry written as "@example.com". */
@@ -79,8 +81,9 @@ googleRouter.get('/', (req: Request, res: Response) => {
     code_challenge_method: 'S256',
     prompt: 'select_account',
   });
-  // A single allowed address: pre-select it in Google's account chooser.
-  if (config.googleAllowed.length === 1 && !config.googleAllowed[0].startsWith('@')) q.set('login_hint', config.googleAllowed[0]);
+  // A single allowed address: pre-select it in Google's account chooser. Not for people on a trial.
+  if (next === '/trial') { /* any account */ }
+  else if (config.googleAllowed.length === 1 && !config.googleAllowed[0].startsWith('@')) q.set('login_hint', config.googleAllowed[0]);
   else if (config.googleAllowed.length === 1) q.set('hd', config.googleAllowed[0].slice(1));
   res.redirect(`${config.googleAuthBase}/o/oauth2/v2/auth?${q}`);
 });
@@ -128,6 +131,11 @@ googleRouter.get('/callback', async (req: Request, res: Response) => {
     const email = String(c.email ?? '').toLowerCase();
     if (!email || c.email_verified !== true) return fail('Your Google account has no verified email address.');
 
+    const name = typeof c.name === 'string' ? c.name.trim() : typeof c.given_name === 'string' ? c.given_name.trim() : '';
+    if (!emailAllowed(email) || saved.next === '/trial') {
+      const to = await trialGoogle(req, res, email, name);
+      if (to) return res.redirect(to);
+    }
     if (!emailAllowed(email)) {
       log('warn', `Google sign-in refused for ${email.replace(/[^\w.@+-]/g, '')}: not in GOOGLE_ALLOWED_EMAILS`);
       void notifyOwner(
@@ -138,7 +146,6 @@ googleRouter.get('/callback', async (req: Request, res: Response) => {
       return fail(`${email} is not allowed to sign in here.`);
     }
 
-    const name = typeof c.name === 'string' ? c.name.trim() : typeof c.given_name === 'string' ? c.given_name.trim() : '';
     startSession(req, res, { method: 'google', email, name: name || undefined, picture: safePicture(c.picture) });
     res.redirect(safeNext(saved.next));
   } catch (e) {

@@ -11,7 +11,7 @@ import crypto from 'node:crypto';
 import express from 'express';
 import { APPS, managed } from './apps.js';
 import { clientLoginLink, clients, clientStatus } from './clients.js';
-import { config } from './config.js';
+import { config, googleConfigured } from './config.js';
 import { db, getSetting, log, redact, setSetting } from './db.js';
 import { emailKey, emailProblem } from './emailcheck.js';
 import { mailConfigured, notifyOwner, sendMail } from './mail.js';
@@ -147,7 +147,7 @@ async function sendLink(r: TrialRequest): Promise<void> {
 }
 
 export const trialSignup = express.Router();
-trialSignup.get('/', (_req, res) => void res.json({ open: trialsOpen(), days: trialDays(), contact: contact() }));
+trialSignup.get('/', (_req, res) => void res.json({ open: trialsOpen(), days: trialDays(), contact: contact(), ...(googleConfigured() ? { google: true } : {}) }));
 
 // Step 1: name and email. The answer does not say whether the address is already known.
 trialSignup.post('/', wrap(async (req) => {
@@ -183,6 +183,30 @@ trialSignup.post('/signin', wrap(async (req) => {
   if (r) await sendLink(r).catch((e) => log('warn', `Trial sign-in link: ${redact((e as Error).message)}`));
   return { ok: true };
 }));
+/**
+ * Someone who is not a dashboard owner came back from Google with a confirmed address: that registers them, or signs them
+ * in to the trial they already have. Returns where to send them, or null when trials are closed.
+ */
+export async function trialGoogle(req: express.Request, res: express.Response, email: string, googleName: string): Promise<string | null> {
+  if (!trialsOpen()) return null;
+  const error = (m: string) => `/register?error=${encodeURIComponent(m)}`;
+  const key = emailKey(email);
+  let r = db.prepare('SELECT * FROM trial_requests WHERE email_key = ? ORDER BY id DESC LIMIT 1').get(key) as TrialRequest | undefined;
+  if (r?.status === 'declined') return error(`Please write to ${contact()} about a trial.`);
+  if (!r) {
+    if (limited(`ip:${req.ip}`, num('TRIAL_SIGNUPS_PER_HOUR', 8))) return error('Too many requests from here. Please try again in an hour.');
+    const problem = await emailProblem(email);
+    if (problem) return error(problem);
+    const name = line(googleName, 50) || email.split('@')[0];
+    r = byId(db.prepare("INSERT INTO trial_requests (name, email, email_key, email_ok, ig, status, created_at) VALUES (?, ?, ?, 1, '', 'new', ?)").run(name, email, key, Date.now()).lastInsertRowid)!;
+    log('info', 'New trial registration with Google');
+  } else if (!r.email_ok) db.prepare('UPDATE trial_requests SET email_ok = 1 WHERE id = ?').run(r.id);
+  remember(req, res, r);
+  // Already running: straight into their own dashboard.
+  const c = ['ready', 'customer'].includes(r.status) ? clients().find((x) => x.name === r.client) : undefined;
+  const link = c && await clientLoginLink(c).catch(() => null);
+  return link ? `${c!.url}${link.path}` : '/trial';
+}
 trialSignup.post('/signout', wrap((req, res) => {
   const c = cookieOf(req);
   if (c) db.prepare('DELETE FROM trial_sessions WHERE hash = ?').run(sha(c));

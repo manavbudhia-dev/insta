@@ -157,7 +157,7 @@ app.use('/api/trials', requireLogin, trialsRouter);
 // The login forms read which sign-in methods this server offers.
 app.get('/api/session', (req, res) => {
   const user = currentUser(req);
-  res.json({ loggedIn: !!user, google: googleConfigured(), password: passwordLoginEnabled(), ...(user ? { user } : {}) });
+  res.json({ loggedIn: !!user, google: googleConfigured(), password: passwordLoginEnabled(), ...(trialsOpen() ? { trial: true } : {}), ...(user ? { user } : {}) });
 });
 app.use('/auth/google', googleRouter);
 // One-time sign-in link for someone on trial; the main instance asks for it over the control API.

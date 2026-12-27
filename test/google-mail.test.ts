@@ -59,7 +59,7 @@ before(async () => {
       ...process.env, PORT: String(APP_PORT), BASE_URL: APP, DATA_DIR: dataDir,
       ADMIN_PASSWORD: 'correct-horse-battery', SESSION_SECRET: 'x'.repeat(32),
       GOOGLE_CLIENT_ID: CLIENT_ID, GOOGLE_CLIENT_SECRET: 'gsecret', GOOGLE_ALLOWED_EMAILS: 'owner@gmail.com, @zealcoder.in',
-      GOOGLE_AUTH_BASE: MOCK, GOOGLE_TOKEN_URL: `${MOCK}/token`,
+      TRIAL_DAYS: '0', GOOGLE_AUTH_BASE: MOCK, GOOGLE_TOKEN_URL: `${MOCK}/token`,
       RESEND_API_KEY: 're_test', MAIL_FROM: 'Autopilot <alerts@zealcoder.in>', ALERT_EMAIL: 'alerts@zealcoder.in', RESEND_BASE: MOCK,
       GRAPH_BASE: `${MOCK}/graph`,
     },
@@ -152,6 +152,44 @@ test('an account that is not allowed is refused, and the owner is told', async (
   assert.match(r.headers.get('location')!, /^\/\?login_error=.*not%20allowed/);
   assert.ok(!cookiesOf(r).some((c) => c.startsWith('sid=') && c.length > 4));
   await until(() => mails.find((x) => /refused/.test(x.body.subject) && /stranger@gmail\.com/.test(x.body.text)), 'refusal email');
+});
+
+test('while trials are open, other Google accounts get their own trial and never this dashboard', async () => {
+  const T = 'http://127.0.0.1:34871';
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ia-gt-'));
+  const p = spawn(process.execPath, ['--import', 'tsx', 'src/server.ts'], {
+    env: {
+      ...process.env, PORT: '34871', BASE_URL: T, DATA_DIR: dir, ADMIN_PASSWORD: 'correct-horse-battery', SESSION_SECRET: 'x'.repeat(32), EMAIL_DNS_CHECK: '0',
+      GOOGLE_CLIENT_ID: CLIENT_ID, GOOGLE_CLIENT_SECRET: 'gsecret', GOOGLE_ALLOWED_EMAILS: 'owner@gmail.com', GOOGLE_AUTH_BASE: MOCK, GOOGLE_TOKEN_URL: `${MOCK}/token`,
+      RESEND_API_KEY: 're_test', MAIL_FROM: 'a@zealcoder.in', ALERT_EMAIL: 'alerts@zealcoder.in', RESEND_BASE: MOCK, GRAPH_BASE: `${MOCK}/graph`,
+    }, stdio: ['ignore', 'ignore', 'inherit'],
+  });
+  try {
+    await until(() => fetch(T + '/healthz').then((r) => r.ok).catch(() => false), 'trial server start', 20000);
+    const signIn = async (email: string, next = '', extra = {}) => {
+      const r = await fetch(`${T}/auth/google${next && `?next=${encodeURIComponent(next)}`}`, { redirect: 'manual' });
+      const to = new URL(r.headers.get('location')!);
+      idClaims = claimsFor(to, email, extra);
+      const back = await fetch(`${T}/auth/google/callback?code=abc&state=${encodeURIComponent(to.searchParams.get('state')!)}`, { redirect: 'manual', headers: { cookie: cookiesOf(r)[0] } });
+      const c = cookiesOf(back);
+      return { hint: to.searchParams.get('login_hint'), to: back.headers.get('location'), sid: c.find((x) => /^sid=./.test(x)), trial: c.find((x) => /^trial_session=./.test(x)) };
+    };
+    const state = async (cookie: string) => (await fetch(T + '/api/trial/state', { method: 'POST', headers: { cookie, 'Content-Type': 'application/json' }, body: '{}' })).json() as Promise<any>;
+    const a = await signIn('ruchi.t@gmail.com', '', { name: 'Ruchi' });
+    assert.deepEqual([a.to, a.sid], ['/trial', undefined]);
+    const s = await state(a.trial!);
+    assert.deepEqual([s.status, s.name, s.email], ['new', 'Ruchi', 'ruchi.t@gmail.com'], 'no email link needed');
+    assert.equal((await fetch(T + '/api/shell', { headers: { cookie: a.trial! } })).status, 401);
+    const again = await signIn('ruchit@gmail.com', '/trial');
+    assert.deepEqual([again.hint, (await state(again.trial!)).email], [null, 'ruchi.t@gmail.com'], 'same inbox, same trial');
+    const bad = await signIn('x@gmail.com', '', { email_verified: false });
+    assert.deepEqual([/login_error/.test(bad.to!), bad.trial], [true, undefined]);
+    const owner = await signIn('owner@gmail.com');
+    assert.deepEqual([owner.to, !!owner.sid, owner.trial], ['/', true, undefined]);
+  } finally {
+    p.kill();
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
 });
 
 test('forged state, missing cookie, wrong audience, wrong nonce and unverified email are all refused', async () => {

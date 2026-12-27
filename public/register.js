@@ -5,12 +5,17 @@
   const show = (id) => { for (const x of ['open', 'done', 'closed']) $('#' + x).hidden = x !== id; };
   fetch('/api/trial').then((r) => r.json()).then((d) => {
     if (d.days) $('#days').textContent = d.days;
+    $('#google').hidden = $('#or').hidden = !(d.open && d.google);
     if (d.open) return;
     const a = $('#closed-contact');
     a.textContent = d.contact;
     if (d.contact.includes('@')) a.href = 'mailto:' + d.contact;
     show('closed');
   }).catch(() => { /* the form still works */ });
+
+  // Sent back here when Google sign-in could not go on.
+  const failed = new URLSearchParams(location.search).get('error');
+  if (failed) { $('#error').textContent = failed; $('#error').hidden = false; history.replaceState(null, '', '/register'); }
 
   let signin = false;
   function mode(on) {
