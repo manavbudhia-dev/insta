@@ -53,10 +53,10 @@
   }
   const copy = () => navigator.clipboard?.writeText(code).then(() => { $('#copy').textContent = 'Copied'; setTimeout(() => ($('#copy').textContent = 'Copy'), 2000); }).catch(() => {});
   $('#copy').onclick = copy;
+  // Opens in this tab: links to a new tab often do nothing inside the browser of a mail app.
   $('#ig-link').onclick = () => {
     copy();
-    say($('#ig-wait'), 'Waiting for your message…');
-    setTimeout(() => { if (!$('#ig-wait').hidden) say($('#ig-wait'), 'Still nothing? Type your username below instead.'); }, 60000);
+    say($('#ig-wait'), 'Waiting for your message. If Instagram did not open or nothing changes here, type your username above instead.');
   };
   // Back from Instagram or WhatsApp: look right away.
   document.addEventListener('visibilitychange', () => { if (!document.hidden && !$('#setup').hidden) poll(); });
