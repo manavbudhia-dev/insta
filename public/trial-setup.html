@@ -23,15 +23,18 @@
         <p class="trial-ok"><b id="email"></b> is confirmed</p>
         <h1>Your Instagram account</h1>
         <form id="form">
-          <div id="ig-chat" class="trial-step" hidden>
-            <p>Send this code as a message to <b id="ig-user"></b>. We read your username from it.</p>
-            <div class="trial-code"><code id="code"></code><button class="btn" type="button" id="copy">Copy</button></div>
-            <a class="btn primary" id="ig-link" target="_blank" rel="noopener">Copy code and open Instagram</a>
-            <p class="muted small" id="ig-wait" role="status" hidden>Waiting for your message…</p>
-            <p class="or"><span>or type it</span></p>
-          </div>
           <p class="trial-ok" id="ig-done" hidden></p>
           <label id="ig-field">Instagram username<input name="ig" autocapitalize="none" autocorrect="off" spellcheck="false" maxlength="200" placeholder="sweetbakes"></label>
+          <details id="ig-chat" class="trial-step" hidden>
+            <summary>Or let us read it from a message</summary>
+            <ol>
+              <li>Copy this code: <span class="trial-code"><code id="code"></code><button class="btn" type="button" id="copy">Copy</button></span></li>
+              <li>Open the chat with <b id="ig-user"></b>, paste the code and send it. Use the account you want the trial for.</li>
+              <li>Come back to this page.</li>
+            </ol>
+            <a class="btn" id="ig-link" rel="noopener">Open the chat on Instagram</a>
+            <p class="muted small" id="ig-wait" role="status" hidden></p>
+          </details>
           <label id="phone-field">WhatsApp number <span class="muted small">optional</span><input name="phone" type="tel" autocomplete="tel" maxlength="24" placeholder="+91 98765 43210"></label>
           <a class="btn" id="wa-link" target="_blank" rel="noopener" hidden>Confirm my WhatsApp number (optional)</a>
           <p class="trial-ok" id="phone-done" hidden></p>
