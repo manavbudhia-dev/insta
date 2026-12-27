@@ -4,6 +4,7 @@
  */
 import { db, firstTime, getSetting, redact } from '../db.js';
 import { matchesText } from '../engine.js';
+import { confirmWhatsApp } from '../trials.js';
 import { build, cloud } from './cloud.js';
 import { emit } from './hook.js';
 import { enqueue } from './queue.js';
@@ -94,6 +95,12 @@ export function handleMessage(m: any, profileName: string | null): void {
     db.prepare('UPDATE wa_contacts SET opted_out = 0 WHERE wa_id = ?').run(waId);
     emit('whatsapp.opt_out', { contact: { wa_id: waId, name: contact.name }, opted_out: false });
     enqueue({ waId, kind: 'text', payload: build.text("You're subscribed again. Welcome back!"), preview: "You're subscribed again. Welcome back!", source: 'auto' });
+    return;
+  }
+
+  const confirmed = confirmWhatsApp(text, waId);
+  if (confirmed) {
+    enqueue({ waId, kind: 'text', payload: build.text(confirmed), preview: confirmed, source: 'auto' });
     return;
   }
 

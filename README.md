@@ -205,12 +205,20 @@ How it fits together:
 
 ### Free trials
 
-People ask for a trial at `https://insta.zealcoder.in/trial`. You get a Telegram/email alert, and the request shows up on
-the **Clients** page with **Approve** and **Decline**.
+1. At `https://insta.zealcoder.in/trial` a person gives their name and email and gets a link by email. Throwaway
+   addresses, typos and domains without email are refused.
+2. The link proves the address. On the next page they pick their Instagram account: by sending a code as a DM to your
+   connected account (this tells the app their username), or by typing it. The WhatsApp number is optional; with a real
+   number connected under WhatsApp, they confirm it by sending the same code, which needs no paid OTP.
+3. The trial starts by itself while fewer than `TRIAL_MAX_ACTIVE` (5) trial instances exist. After that, or with
+   `TRIAL_AUTO=0`, it waits for **Approve** on the **Clients** page. When it is ready, one button opens their dashboard.
+
+Email (Resend) has to be set up, otherwise the form is closed. "Confirmed by DM" is offered only when DMs have reached
+this server in the last 30 days (`TRIAL_IG_CODE` forces it on or off).
 
 | When | What happens |
 |---|---|
-| You approve | The server creates their own instance and emails them the address and password |
+| It starts | The server creates their own instance and emails them the address and password. You get an alert |
 | 2 days before the end | They get an email, you get an alert |
 | Trial over (14 days) | Every tool locks and automatic replies stop. Nothing is deleted. Both of you are told |
 

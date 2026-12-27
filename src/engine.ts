@@ -3,6 +3,7 @@ import { getProfile, isOwnAccount, type IgError } from './instagram.js';
 import { flowCandidates, flowOnCooldown, resumeFromInbound, startRun } from './flows.js';
 import { enqueue, sendsInFlight } from './queue.js';
 import { emit, hookActive } from './outhook.js';
+import { confirmInstagram, isTrialCode } from './trials.js';
 import { leadFinderActive, pushLead } from './leadsync.js';
 
 export type TriggerType = 'dm' | 'comment' | 'story_reply' | 'story_mention' | 'welcome';
@@ -258,6 +259,14 @@ export async function handleMessaging(ev: MessagingEvent): Promise<void> {
     contact: { igsid: senderId, username: contact.username, name: contact.name, is_new: up.isNew },
   });
   pushLead({ channel: 'instagram', contact: senderId, username: contact.username, name: contact.name, text, kind });
+
+  // Someone signing up for a free trial sent us their code: that tells us which account is theirs.
+  if (kind === 'dm' && isTrialCode(text)) {
+    contact = await ensureProfile(contact);
+    const reply = confirmInstagram(text, contact.username);
+    if (reply) enqueue({ kind: 'dm', target: senderId, igsid: senderId, payload: { text: reply }, preview: reply });
+    return;
+  }
 
   if (!opt('automation_enabled')) return;
   if (up.contact.paused_until > now) return;

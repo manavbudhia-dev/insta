@@ -67,3 +67,20 @@ code { font: 12.5px ui-monospace, SFMono-Regular, Menlo, monospace; background: 
 .tr-acts { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .tr-acts label { display: flex; align-items: center; gap: 6px; font-size: 12.5px; color: var(--muted); }
 .tr-acts input { width: 150px; height: 32px; border-radius: 9px; border: 1px solid var(--line-2); background: var(--bg); color: var(--text); padding: 0 10px; font: 13px var(--font); }
+.trial-acts { display: flex; gap: 10px; flex-wrap: wrap; margin-top: 18px; }
+.trial-card .trial-ok { margin: 0; font-size: 13.5px; color: var(--ok); overflow-wrap: anywhere; }
+.trial-card .trial-ok::before { content: "✓"; margin-right: 8px; font-weight: 700; }
+.trial-card h1 + form { margin-top: 16px; }
+.trial-card .trial-ok + h1 { margin-top: 12px; }
+.trial-step { display: grid; gap: 12px; }
+.trial-step p { margin: 0; }
+.trial-code { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 8px 8px 8px 16px; border-radius: 11px; border: 1px solid var(--line-2); background: var(--bg); }
+.trial-code code { font-size: 20px; font-weight: 700; letter-spacing: .08em; border: 0; background: none; padding: 0; }
+.trial-code .btn { height: 36px; }
+.trial-card .btn.primary { color: #fff; }
+.trial-card a.btn:not(.primary) { color: var(--text); }
+.trial-card #ready .btn, .trial-card #expired .btn { width: 100%; margin-top: 20px; }
+.trial-bar-run { height: 6px; border-radius: 6px; background: var(--raise); overflow: hidden; margin-top: 22px; }
+.trial-bar-run i { display: block; width: 35%; height: 100%; border-radius: 6px; background: var(--grad); animation: trial-run 1.6s ease-in-out infinite alternate; }
+@keyframes trial-run { to { transform: translateX(186%); } }
+@media (prefers-reduced-motion: reduce) { .trial-bar-run i { animation: none; width: 100%; } }
