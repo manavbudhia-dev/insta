@@ -34,6 +34,7 @@
   const day = (ms) => new Date(ms).toLocaleDateString(undefined, { day: 'numeric', month: 'short' });
   const plural = (n, w) => `${n} ${w}${n === 1 ? '' : 's'}`;
   function trialRow(c) {
+    if (c.online && c.deleteAt) return `<div class="cl-trial"><span class="pill bad">Deleted by its owner, data goes on ${day(c.deleteAt)}</span></div>`;
     if (!c.online || !c.trial) return '';
     const t = c.trial;
     return `<div class="cl-trial"><span class="pill ${t.ended ? 'bad' : t.daysLeft <= 2 ? 'warn' : ''}">${t.ended ? `Trial ended ${day(t.endsAt)}` : `Trial: ${plural(t.daysLeft, 'day')} left`}</span>

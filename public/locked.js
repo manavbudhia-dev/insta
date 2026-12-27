@@ -30,7 +30,7 @@
       view = await r.json();
     } catch { /* show the generic text */ }
     if (view && id && view.apps?.[id]) return location.replace({ dm: '/dm/', scheduler: '/scheduler/', linkedin: '/linkedin/', whatsapp: '/whatsapp/', facebook: '/facebook/', reddit: '/reddit/' }[id]);
-    const msg = view?.trial?.ended ? 'Your free trial has ended, so this tool has stopped. Everything you set up is saved. Get in touch to continue.' : view?.upsell?.message || "This tool isn't part of your plan yet. Get in touch to unlock it.";
+    const msg = view?.deleteAt ? 'This account is being deleted, so everything has stopped. You can still keep it from the Account page.' : view?.trial?.ended ? 'Your free trial has ended, so this tool has stopped. Everything you set up is saved. Get in touch to continue.' : view?.upsell?.message || "This tool isn't part of your plan yet. Get in touch to unlock it.";
     const link = contactLink(view?.upsell?.contact, info.name);
     const contactText = view?.upsell?.contact && !link ? `<p class="muted">Contact: <b>${esc(view.upsell.contact)}</b></p>` : '';
     document.getElementById('card').innerHTML = `

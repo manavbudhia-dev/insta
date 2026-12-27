@@ -246,6 +246,8 @@ which passes it on, so only that one address has to be registered with Meta.
 Connecting Instagram works as for any client (see above): until Meta App Review is done, the person shares their account
 with your business portfolio first.
 
+**Account page.** A client or trial user finds their details under **Account** in the account menu and can delete the account there (they type DELETE). Everything stops at once; for 7 days they can sign in and keep it. After that the `scripts/client.sh trials` cron job removes the container and its data volume, forgets the registration and emails both of you. The Clients page shows accounts that are waiting to be deleted. The **How-to guide** button at the top opens the steps in `public/guide.js`.
+
 Client and trial instances do not show or answer the owner's tooling: reminders and Telegram alerts, LeadFinder, the n8n
 setup and webhooks, email settings, and the Meta app part of the setup checklist. Those exist on your own instance only.
 

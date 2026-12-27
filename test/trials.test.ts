@@ -291,3 +291,38 @@ test('reminder, end, extend and permanent', async () => {
   assert.equal((await T({ permanent: true })).json.trial, null);
   assert.equal((await call(CLIENT, cc, 'GET', '/api/apps')).json.trial, null);
 });
+
+test('account: details, deleting with a week to change your mind, then purged', async () => {
+  const A = (method: string, p = '', b?: any) => call(CLIENT, cc, method, `/api/profile${p}`, b);
+  assert.equal((await call(CLIENT, '', 'GET', '/api/profile')).status, 401);
+  assert.equal((await call(MAIN, mc, 'POST', '/api/profile/delete', { confirm: 'DELETE' })).status, 404, 'the main instance cannot be deleted from a page');
+  assert.equal((await A('PUT', '', { name: '' })).status, 400);
+  const saved = (await A('PUT', '', { name: 'Asha <b>', business: 'Sweet Bakes', phone: '+91 98765 43210' })).json;
+  assert.deepEqual([saved.name, saved.business, saved.phone, saved.email], ['Asha b', 'Sweet Bakes', '+91 98765 43210', 'baker@example.com']);
+
+  assert.equal((await A('POST', '/delete', { confirm: 'yes' })).status, 400);
+  assert.equal((await A('GET')).json.deleteAt, null);
+  const at = (await A('POST', '/delete', { confirm: 'delete' })).json.deleteAt;
+  assert.ok(Math.abs(at - Date.now() - 7 * 86400_000) < 60_000);
+  assert.equal((await call(CLIENT, cc, 'GET', '/api/rules')).status, 403, 'everything stops at once');
+  await until(() => mails.some((m) => m.to[0] === 'baker@example.com' && /will be deleted/.test(m.subject)), 'email to the person');
+  await until(() => mails.some((m) => m.subject === 'oldbakery asked to delete their account'), 'email to the owner');
+  assert.equal((await cli(['due-deletion'])).trim(), '', 'not before the week is over');
+  await A('POST', '/keep');
+  assert.equal((await call(CLIENT, cc, 'GET', '/api/rules')).status, 200);
+
+  await A('POST', '/delete', { confirm: 'DELETE' });
+  const d = new Database(path.join(clientDir, 'app.db'));
+  d.prepare("UPDATE settings SET value = ? WHERE key = 'delete_at'").run(String(Date.now() - 1000));
+  d.close();
+  assert.equal((await cli(['due-deletion'])).trim(), 'oldbakery');
+  await A('POST', '/keep');
+  assert.equal((await cli(['due-deletion'])).trim(), '', 'a change of mind counts until the very end');
+
+  const m = new Database(path.join(mainDir, 'app.db'));
+  m.prepare("INSERT INTO trial_requests (name, email, email_key, ig, status, client, created_at) VALUES ('Old', 'old@example.com', 'old@example.com', 'gone', 'ready', 'gone-shop', 1)").run();
+  await cli(['deleted', 'gone-shop']);
+  assert.equal(m.prepare("SELECT 1 FROM trial_requests WHERE client = 'gone-shop'").get(), undefined);
+  m.close();
+  assert.ok(mails.some((x) => x.to[0] === 'old@example.com' && /has been deleted/.test(x.subject)));
+});

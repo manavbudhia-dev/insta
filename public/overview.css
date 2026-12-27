@@ -178,6 +178,7 @@
 @media (min-width: 1800px) { .ov { --u: .78px; --w: 1400px; } }
 @media (min-width: 2400px) { .ov { --u: .92px; --w: 1760px; } }
 @media (min-width: 3200px) { .ov { --u: 1.25px; --w: 2500px; } .ov-top .ov-in { height: 84px; } }
+@media (max-width: 820px) { .ov-guide { width: 34px; padding: 0; justify-content: center; } .ov-guide span { display: none; } .ov .top-acts { gap: 12px; } }
 @media (max-width: 1180px) {
   .ov-banner p { white-space: normal; }
   .ov-nav { gap: 24px; margin-left: 32px; }
@@ -235,3 +236,31 @@
   .ov-grid:has(.ov-afoot) { grid-template-columns: minmax(0, 1fr); }
 }
 @media (max-width: 340px) { .ov-grid { grid-template-columns: minmax(0, 1fr); } }
+
+/* ---------- guide button, guide panel, account ---------- */
+.ov-guide { display: inline-flex; align-items: center; gap: 6px; height: 34px; padding: 0 12px; border: 1px solid var(--o-line); border-radius: 99px; background: none; color: var(--o-sub); font: 600 13px var(--font); white-space: nowrap; cursor: pointer; }
+.ov-guide:hover { color: var(--o-accent); border-color: var(--o-accent); } .ov .ov-guide svg.i { width: 17px; height: 17px; }
+.ov-btn { cursor: pointer; font-family: inherit; font-size: inherit; } .ov-btn:disabled { opacity: .6; cursor: default; }
+.ov-btn.danger { background: none; border-color: var(--o-bad); color: var(--o-bad); } .ov-btn.danger:hover { background: var(--o-badbg); }
+.ov-dialog { min-height: 0; width: min(440px, 100vw); max-width: none; height: 100dvh; max-height: none; margin: 0 0 0 auto; padding: 0; border: 0; border-left: 1px solid var(--o-line); background: var(--o-card); font-size: 14.5px; }
+.ov-dialog::backdrop { background: rgba(10, 9, 28, .45); }
+.gd-head { position: sticky; top: 0; z-index: 1; display: flex; align-items: center; justify-content: space-between; padding: 14px 14px 14px 20px; background: var(--o-card); border-bottom: 1px solid var(--o-line); } .gd-head h2 { font-size: 18px; }
+.gd-body { padding: 4px 20px 24px; }
+.gd-body details { border-bottom: 1px solid var(--o-line); } .gd-body details[open] { padding-bottom: 16px; }
+.gd-body summary { padding: 14px 0; font-weight: 600; cursor: pointer; } .gd-body summary:hover { color: var(--o-accent); }
+.gd-body ol { margin: 0; padding-left: 20px; display: grid; gap: 8px; } .gd-body p { margin-top: 10px; color: var(--o-sub); }
+.gd-body .ov-btn { height: 38px; margin-top: 14px; padding: 0 16px; font-size: 14px; }
+.gd-help { padding-top: 6px; }
+.ac-card { padding: 20px; margin-bottom: 14px; font-size: 14.5px; } .ac-card h2 { font-size: 18px; letter-spacing: -.02em; } .ac-card > p { max-width: 720px; margin-top: 6px; color: var(--o-sub); }
+.ac-card .ov-btn { height: 40px; padding: 0 18px; font-size: 14.5px; } .ac-card > .ov-btn { margin-top: 14px; }
+.ac-who { display: flex; align-items: center; gap: 14px; min-width: 0; } .ac-who > div { min-width: 0; } .ac-who p { color: var(--o-sub); overflow-wrap: anywhere; }
+.ov-av.big { flex: none; width: 52px; height: 52px; font-size: 22px; }
+.ac-card form { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 12px; margin-top: 18px; } .ac-card label { flex: 1 1 200px; display: grid; gap: 5px; font-size: 13px; font-weight: 600; }
+.ac-card input { width: 100%; min-width: 0; height: 40px; padding: 0 12px; border: 1px solid var(--o-line); border-radius: 10px; background: var(--o-bg); color: var(--o-text); font: 15px var(--font); }
+.ac-list { margin: 10px 0 0; } .ac-list > div { display: grid; grid-template-columns: 150px minmax(0, 1fr); gap: 4px 16px; padding: 11px 0; border-top: 1px solid var(--o-line); } .ac-list > div:first-child { border-top: 0; }
+.ac-list dt { color: var(--o-sub); } .ac-list dd { margin: 0; font-weight: 500; overflow-wrap: anywhere; } .ac-list .ov-link { margin-left: 8px; min-height: 0; }
+.ac-going { border-color: var(--o-bad); }
+@media (max-width: 680px) {
+  .ov-guide { width: 40px; height: 40px; padding: 0; justify-content: center; border: 0; } .ov-guide span { display: none; } .ov .ov-guide svg.i { width: 22px; height: 22px; }
+  .ac-card { padding: 14px; } .ac-card form .ov-btn { flex: 1 1 120px; } .ac-list > div { grid-template-columns: minmax(0, 1fr); } .ac-list .ov-link { margin-left: 4px; }
+}

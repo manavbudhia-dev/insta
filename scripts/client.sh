@@ -328,21 +328,34 @@ EOF
       envget "$CLIENTS_DIR/$name/.env" ADMIN_PASSWORD | cli ready "$id" "$url"
       echo "  ready: $url"
     done
+    # Accounts whose owner deleted them a week ago (Account page). The app asks the instance itself before naming it.
+    gone="$(cli due-deletion </dev/null)" || die "could not ask the main app for deleted accounts"
+    if [ -n "$gone" ]; then
+      [[ "$gone" =~ ^[a-z0-9][a-z0-9-]{1,30}$ ]] || die "not a client name: $gone"
+      echo "$(date -u +%FT%TZ) deleting $gone, asked for by its owner"
+      bash "$0" remove "$gone" --purge </dev/null
+      cli deleted "$gone" </dev/null
+    fi
     ;;
   remove)
     name="${2:-}"
     [ -f "$CLIENTS_DIR/$name/.env" ] || die "no client \"$name\""
     purge=0; [ "${3:-}" = "--purge" ] && purge=1
     if [ "$NO_START" = 0 ]; then
+      # Docker knows the volume's real name; the folder name is only the usual one.
+      vol=""; cid="$(dc ps -aq "client-$name" 2>/dev/null | head -1 || true)"
+      if [ -n "$cid" ]; then vol="$(docker inspect -f '{{range .Mounts}}{{if eq .Destination "/data"}}{{.Name}}{{end}}{{end}}' "$cid" 2>/dev/null || true)"; fi
       dc rm -sf "client-$name" >/dev/null || true
+      if [ "$purge" = 1 ]; then
+        vol="${vol:-${COMPOSE_PROJECT_NAME:-$(basename "$PWD" | tr 'A-Z' 'a-z' | tr -cd 'a-z0-9_-')}_client-$name-data}"
+        # Before the client is forgotten here, so that a failure can be tried again.
+        if docker volume inspect "$vol" >/dev/null 2>&1; then docker volume rm "$vol" >/dev/null || { dc up -d "client-$name" >/dev/null 2>&1 || true; die "could not delete the data volume $vol"; }
+        else echo "note: there is no data volume $vol"; fi
+      fi
     fi
     rm -rf "${CLIENTS_DIR:?}/$name"
     generate
     if [ "$NO_START" = 0 ]; then
-      if [ "$purge" = 1 ]; then
-        proj="$(basename "$PWD" | tr -cd 'a-z0-9_-')"
-        docker volume rm "${COMPOSE_PROJECT_NAME:-$proj}_client-$name-data" >/dev/null 2>&1 || echo "note: data volume not found or in use"
-      fi
       reload_caddy
     fi
     echo "Client \"$name\" removed.$([ "$purge" = 1 ] && echo ' Its data was deleted.' || echo ' Its data volume was kept (add --purge to delete it).')"
