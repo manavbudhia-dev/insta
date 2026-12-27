@@ -56,6 +56,44 @@
   let editing = null, media = [], uploading = false;
   const kindOf = (p) => (p.type === 'video' ? 'image' : p.type);
 
+  /** Text as the site shows it: addresses, and on Facebook hashtags, stand out. */
+  const rich = (t) => esc(t).replace(FB ? /(https?:\/\/[^\s<]+)|(^|\s)(#[\p{L}\p{N}_]+)/gu : /(https?:\/\/[^\s<]+)/g, (m, url, gap = '', tag = '') => (url ? `<i>${url}</i>` : `${gap}<i>${tag}</i>`));
+  const host = (u) => { try { return new URL(u).hostname.replace(/^www\./, ''); } catch { return ''; } };
+  const pvMedia = (m) => (m.kind === 'video' ? `<video src="${esc(m.url)}#t=0.1" muted playsinline controls preload="metadata"></video>` : `<img src="${esc(m.url)}" alt="">`);
+  let openText = false; // "See more" was pressed
+  /** How the post will look, from what is in the form right now. */
+  function preview(f) {
+    const box = $('#pv');
+    if (!box) return;
+    const k = f.kind.value, text = !FB && k === 'link' ? '' : f.text.value.trim(), link = k === 'link' ? f.link.value.trim() : '', files = k === 'image' ? media : [];
+    const at = new Date(f.at.value);
+    const face = (a, name) => `<span class="pv-face">${esc((name || '?').charAt(0).toUpperCase())}${a?.picture ? `<img src="${esc(a.picture)}" alt="" referrerpolicy="no-referrer">` : ''}</span>`;
+    const more = `<button type="button" class="pv-more" hidden>${FB ? 'See more' : 'Read more'}</button>`;
+    const card = link ? `<div class="pv-link"><div class="pv-pic">${esc(NAME)} adds the picture from the page here</div><div><small>${esc(host(link) || 'your link')}</small><b>Title of the page</b></div></div>` : '';
+    if (FB) {
+      const picked = f.account ? +f.account.value : +($('[name=pages]:checked', f)?.value || state.accounts[0].id);
+      const a = state.accounts.find((x) => x.id === picked) || state.accounts[0];
+      const when = Number.isNaN(at.getTime()) ? '' : `${at.toLocaleDateString('en-GB', { day: 'numeric', month: 'long' })} at ${at.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })}`;
+      const shown = files.slice(0, 5), extra = files.length - shown.length;
+      const big = text && text.length <= 85 && !text.includes('\n') && !files.length && !link; // Facebook shows short texts larger
+      box.innerHTML = `<div class="pv-top">${face(a, a.name)}<div><b>${esc(a.name)}</b><small>${esc(when)} · <svg viewBox="0 0 16 16" aria-label="Public"><circle cx="8" cy="8" r="6.6"/><path d="M1.5 8h13M8 1.4c4 4 4 9.200 0 13.200M8 1.400c-4 4-4 9.200 0 13.200"/></svg></small></div><span class="pv-dots">···</span></div>
+        <div class="pv-text ${big ? 'big' : ''} ${openText ? 'open' : ''}">${text ? rich(text) : `<span class="pv-ghost">${files.length || link ? '' : 'Your text appears here'}</span>`}</div>${more}
+        ${k === 'image' && !files.length ? '<div class="pv-pic tall">Your photo or video appears here</div>' : ''}
+        ${files.length ? `<div class="pv-media n${shown.length}">${shown.map((m, i) => `<div>${pvMedia(m)}${extra && i === 4 ? `<span>+${extra}</span>` : ''}</div>`).join('')}</div>` : ''}${card}
+        <div class="pv-acts"><span><svg viewBox="0 0 24 24"><path d="M7 11v9H4v-9zM7 11l4-7c1.500 0 2.500 1 2.200 2.500L12.500 10H18c1.500 0 2.300 1.200 2 2.500l-1.500 6c-.3 1-1 1.500-2 1.500H7"/></svg>Like</span><span><svg viewBox="0 0 24 24"><path d="M20 12a8 8 0 0 1-11.600 7.100L4 20l1-4.200A8 8 0 1 1 20 12z"/></svg>Comment</span><span><svg viewBox="0 0 24 24"><path d="M14 5l7 7-7 7v-4c-6 0-9 1.500-11 4.500C3.500 13 7 9 14 9z"/></svg>Share</span></div>`;
+    } else {
+      const sub = f.subreddit.value.trim().replace(/^\/+/, '') || 'r/community', me = state.accounts?.[0]?.name;
+      box.innerHTML = `<div class="pv-top">${face(null, sub.replace(/^(r|u)\//i, ''))}<div><b>${esc(/^(r|u)\//i.test(sub) ? sub : `r/${sub}`)}</b><small>${me ? `u/${esc(me)}` : 'Your Reddit name'}</small></div><span class="pv-dots">···</span></div>
+        <h3>${esc(f.title.value.trim()) || '<span class="pv-ghost">Your title appears here</span>'}</h3>${f.nsfw.checked ? '<span class="pv-tag">NSFW</span>' : ''}
+        ${text ? `<div class="pv-text ${openText ? 'open' : ''}">${rich(text)}</div>${more}` : ''}
+        ${k === 'image' ? (files.length ? `<div class="pv-media n1"><div>${pvMedia(files[0])}</div></div>` : '<div class="pv-pic tall">Your image appears here</div>') : ''}${card}
+        <div class="pv-acts left"><span>↑ Vote ↓</span><span>Comment</span><span>Share</span></div>`;
+    }
+    box.querySelectorAll('.pv-face img').forEach((i) => (i.onerror = () => i.remove()));
+    const t = $('.pv-text', box), b = $('.pv-more', box);
+    if (t && b) { b.hidden = openText || t.scrollHeight <= t.clientHeight + 2; b.onclick = () => { openText = true; preview(f); }; }
+  }
+
   function composer(day) {
     if (FB && !state.accounts.length) {
       main.innerHTML = `<section class="panel so-stack"><h2>Connect your Facebook Page first</h2><p class="so-hint">${state.member ? 'The owner of this workspace has to connect a Page before anyone can post.' : 'Posts go to a Facebook Page. Facebook does not let any app post to personal profiles or groups.'}</p>${state.member ? '' : '<div><a class="btn primary" href="#settings">Connect a Page</a></div>'}</section>`;
@@ -68,7 +106,8 @@
     if (e && e.scheduled_at > Date.now()) at = e.scheduled_at;
     const kind = e ? kindOf(e) : 'text';
     const sub = e?.subreddit ? (e.subreddit.startsWith('u_') ? `u/${e.subreddit.slice(2)}` : `r/${e.subreddit}`) : '';
-    main.innerHTML = `
+    openText = false;
+    main.innerHTML = `<div class="so-compose">
       <form class="panel so-form" id="f" autocomplete="off">
         <h2>${e ? 'Edit post' : 'New post'}</h2>
         ${FB ? (e ? `<label class="field">Page<select name="account">${state.accounts.map((a) => `<option value="${a.id}" ${a.id === e.account_id ? 'selected' : ''}>${esc(a.name)}</option>`).join('')}</select></label>`
@@ -86,7 +125,8 @@
         <div class="so-two"><label class="field">Date and time<input type="datetime-local" name="at" value="${localInput(at)}" required><small>${esc(Intl.DateTimeFormat().resolvedOptions().timeZone)}</small></label></div>
         ${FB ? '' : `<p class="so-hint" id="how"></p>`}
         <div class="acts"><button class="btn primary" type="submit" id="save">${state.review ? 'Send for approval' : e ? 'Save and schedule' : 'Schedule post'}</button><button class="btn" type="button" id="now">${FB ? 'Post now' : 'Send now'}</button>${e ? '<a class="btn ghost" href="#queue">Cancel</a>' : ''}</div>
-      </form>`;
+      </form>
+      <aside class="so-side" aria-label="Preview"><h2>Preview</h2><article class="pv ${P}" id="pv"></article><p class="so-hint">${NAME} may show it a little differently.</p></aside></div>`;
     const f = $('#f');
     const type = () => f.kind.value;
     function sync() {
@@ -103,12 +143,15 @@
         $('#now').textContent = auto ? 'Post now' : 'Prepare now';
       }
     }
+    f.addEventListener('input', () => preview(f));
+    f.addEventListener('change', () => preview(f));
     $$('[name=kind]', f).forEach((r) => (r.onchange = sync));
     sync();
 
     function paintMedia() {
       $('#media').innerHTML = media.map((m, i) => `<div class="so-thumb">${m.kind === 'video' ? `<video src="${esc(m.url)}" muted preload="metadata"></video>` : `<img src="${esc(m.url)}" alt="File ${i + 1}">`}<button type="button" data-rm="${i}" aria-label="Remove file ${i + 1}">×</button></div>`).join('');
       $$('[data-rm]').forEach((b) => (b.onclick = () => { media.splice(+b.dataset.rm, 1); paintMedia(); }));
+      preview(f);
     }
     paintMedia();
     $('#pick').onclick = () => $('#file').click();

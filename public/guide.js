@@ -18,7 +18,7 @@ window.GUIDE = [
   { title: 'Connect WhatsApp', app: 'whatsapp', setup: true, href: '/whatsapp/#settings', go: 'Open WhatsApp settings',
     steps: ['Open WhatsApp Automation, then Settings.', 'Add your WhatsApp Business number and its access token.', 'Create a rule in Auto-replies, for example a welcome message.', 'Send your number a message from another phone to test it.'] },
   { title: 'Post from Telegram', who: 'owner', href: '/team', go: 'Open Team',
-    steps: ['Under Tools, Reminders, connect your Telegram bot.', 'On the Team page, switch on Post from Telegram.', 'Send the bot a photo with the caption and, on its own line, the time: kal 6 pm.', 'The bot answers with the scheduled time and a button to cancel.'] },
+    steps: ['Under Tools, Reminders, connect your Telegram bot.', 'On the Team page, switch on Post from Telegram.', 'Send the bot a photo with the caption and, on its own line, the time: kal 6 pm.', 'To choose the type, write it with the time: reel kal 6 pm, story kal 6 pm, carousel kal 6 pm.', 'The bot answers with the scheduled time and a button to cancel.'] },
   { title: 'Add a team member', who: 'owner', href: '/team', go: 'Open Team',
     steps: ['Open Team from the account menu and press Add team member.', 'Choose what they may do on each app.', 'They get a sign-in link by email.', 'Posts that need your approval wait on the Team page.'] },
   { title: 'Switch between your own account and a team', who: 'client',

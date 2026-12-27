@@ -1,5 +1,5 @@
 /* Facebook and Reddit schedulers: one page, on top of home.css. */
-.so { max-width: 980px; }
+.so { max-width: 1140px; }
 .so-brand { display: flex; align-items: center; gap: 12px; font-size: 20px; }
 .so-brand .app-ico { width: 42px; height: 42px; border-radius: 12px; }
 .so-tabs { display: flex; gap: 4px; margin: 24px 0 18px; border-bottom: 1px solid var(--line); overflow-x: auto; }
@@ -54,4 +54,26 @@
 .so code { background: var(--raise); padding: 1px 6px; border-radius: 6px; overflow-wrap: anywhere; }
 .so details summary { cursor: pointer; font-weight: 600; }
 .so details > * + * { margin-top: 14px; }
+.so-compose { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 420px); gap: 22px; align-items: start; }
+.so-side { position: sticky; top: 16px; display: grid; gap: 12px; min-width: 0; }
+@media (max-width: 960px) { .so-compose { grid-template-columns: minmax(0, 1fr); } .so-side { position: static; max-width: 520px; } }
+
+/* The post as its readers see it: the site's own light card, on both of our themes. */
+.pv { --pv-ink: #080809; --pv-soft: #5c5f64; --pv-line: #dadde1; --pv-fill: #f0f2f5; --pv-blue: #0064d1; min-width: 0; overflow: hidden; border-radius: 10px; border: 1px solid var(--pv-line); background: #fff; color: var(--pv-ink); font: 15px/1.35 "Segoe UI", system-ui, -apple-system, Roboto, sans-serif; }
+.pv-top { display: flex; align-items: center; gap: 9px; padding: 12px 14px 0; } .pv-top > div { flex: 1; min-width: 0; } .pv-top b { display: block; overflow-wrap: anywhere; } .pv-top small { display: flex; align-items: center; gap: 4px; color: var(--pv-soft); font-size: 13px; } .pv-top svg { width: 12px; height: 12px; fill: none; stroke: currentColor; stroke-width: 1.3; }
+.pv-dots { color: var(--pv-soft); font-weight: 700; letter-spacing: 1px; }
+.pv-face { position: relative; flex: none; display: grid; place-items: center; width: 40px; height: 40px; border-radius: 50%; overflow: hidden; background: #6d3fd1; color: #fff; font-weight: 700; } .pv-face img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+.pv-text { padding: 10px 14px 0; margin-bottom: 12px; white-space: pre-wrap; overflow-wrap: anywhere; max-height: calc(1.35em * 5 + 10px); overflow: hidden; } .pv-text.open { max-height: none; } .pv-text.big { font-size: 23px; line-height: 1.2; max-height: none; } .pv-text i { font-style: normal; color: var(--pv-blue); }
+.pv-more { display: block; margin: -10px 14px 12px; padding: 0; border: 0; background: none; color: var(--pv-soft); font: inherit; font-weight: 600; cursor: pointer; }
+.pv-ghost { color: var(--pv-soft); font-weight: 400; }
+.pv-pic { display: grid; place-items: center; height: 170px; padding: 16px; background: var(--pv-fill); color: var(--pv-soft); font-size: 13px; text-align: center; } .pv-pic.tall { height: 240px; }
+.pv-media { display: grid; gap: 2px; grid-template-columns: repeat(6, minmax(0, 1fr)); } .pv-media > div { position: relative; grid-column: span 3; aspect-ratio: 1; background: var(--pv-fill); overflow: hidden; } .pv-media img, .pv-media video { display: block; width: 100%; height: 100%; object-fit: cover; }
+.pv-media.n1 > div { grid-column: 1 / -1; aspect-ratio: auto; } .pv-media.n1 img, .pv-media.n1 video { height: auto; max-height: 520px; } .pv-media.n1 video { background: #000; object-fit: contain; }
+.pv-media.n2 > div { aspect-ratio: 1 / 2; max-height: 400px; } .pv-media.n3 > div:first-child { grid-column: 1 / -1; aspect-ratio: 2; } .pv-media.n5 > div:nth-child(n + 3) { grid-column: span 2; }
+.pv-media span { position: absolute; inset: 0; display: grid; place-items: center; background: rgba(0, 0, 0, .5); color: #fff; font-size: 26px; font-weight: 600; }
+.pv-link { background: var(--pv-fill); } .pv-link .pv-pic { border-bottom: 1px solid var(--pv-line); } .pv-link > div:last-child { padding: 10px 14px; } .pv-link small { display: block; color: var(--pv-soft); font-size: 13px; } .pv-link b { display: block; }
+.pv-acts { display: flex; margin: 0 14px; padding: 6px 0; border-top: 1px solid var(--pv-line); color: var(--pv-soft); font-weight: 600; font-size: 14px; } .pv-acts span { flex: 1; display: flex; align-items: center; justify-content: center; gap: 6px; padding: 6px 0; } .pv-acts svg { width: 19px; height: 19px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linejoin: round; }
+.pv-media + .pv-acts, .pv-link + .pv-acts, .pv-pic + .pv-acts { border-top: 0; }
+.pv.reddit .pv-face { width: 32px; height: 32px; background: #d93a00; } .pv.reddit h3 { padding: 8px 14px 10px; font-size: 18px; line-height: 1.3; overflow-wrap: anywhere; color: var(--pv-ink); } .pv-tag { display: inline-block; margin: 0 14px 10px; padding: 1px 8px; border-radius: 99px; background: #a8123e; color: #fff; font-size: 12px; font-weight: 700; } .pv.reddit .pv-text { padding-top: 0; }
+.pv-acts.left { gap: 8px; border-top: 0; } .pv-acts.left span { flex: none; padding: 6px 12px; border-radius: 99px; background: var(--pv-fill); }
 @media (max-width: 640px) { .so-two { grid-template-columns: 1fr; } .so .btn.small { height: 40px; } }
