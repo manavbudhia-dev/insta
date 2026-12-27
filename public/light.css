@@ -43,3 +43,6 @@ html .ov {
   --m-ig: radial-gradient(circle at 25% 105%, #ffd45c 0, #ff8a2b 24%, #f5264f 48%, #c81a9b 72%, #8a24d6 100%);
 }
 .ov-btn.solid { color: #fff; }
+
+/* ---------- post preview (social.css): always the site's own light card, so its colours are not remapped ---------- */
+html .pv { --pv-ink: #080809; --pv-soft: #5c5f64; --pv-line: #dadde1; --pv-fill: #f0f2f5; --pv-blue: #0064d1; background: #fff; }

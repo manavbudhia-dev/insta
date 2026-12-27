@@ -24,8 +24,8 @@ app and **Calendar** holds the content calendar for all schedulers. **Reports** 
 | Instagram Scheduler | `/scheduler/` | Instagram content calendar and insights |
 | LinkedIn Scheduler | `/linkedin/` | Schedule, queue, analytics, accounts, auto content, settings |
 | WhatsApp Automation | `/whatsapp/` | Overview, inbox, auto-replies, broadcasts, templates, activity, settings |
-| Facebook Scheduler | `/facebook/` | New post, posts, settings |
-| Reddit Scheduler | `/reddit/` | New post, posts, settings |
+| Facebook Scheduler | `/facebook/` | New post with a live preview, posts, settings |
+| Reddit Scheduler | `/reddit/` | New post with a live preview, posts, settings |
 
 **Tools** has **Reminders**: connect your own Telegram bot there and reminders, failed posts, expiring LinkedIn
 connections and sign-in alerts are sent to it. The same bot is used by the Lead Router.
