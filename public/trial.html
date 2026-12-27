@@ -20,21 +20,21 @@
         <h1>Try it free for <span id="days">14</span> days</h1>
         <p class="muted">Automatic replies to your Instagram DMs and comments. No card needed.</p>
         <form id="form">
-          <label>Your name<input name="name" autocomplete="name" maxlength="80" required></label>
-          <label>Business name <span class="muted small">optional</span><input name="business" autocomplete="organization" maxlength="120"></label>
-          <label>Instagram username<input name="ig" autocapitalize="none" autocorrect="off" spellcheck="false" maxlength="200" placeholder="sweetbakes" required></label>
+          <label>Your name<input name="name" autocomplete="name" maxlength="50" required></label>
           <label>Email<input name="email" type="email" autocomplete="email" maxlength="200" required></label>
-          <label>WhatsApp number <span class="muted small">optional</span><input name="phone" type="tel" autocomplete="tel" maxlength="24" placeholder="+91 98765 43210"></label>
+          <label>Business name <span class="muted small">optional</span><input name="business" autocomplete="organization" maxlength="120"></label>
           <label class="trial-hp" aria-hidden="true">Website<input name="website" tabindex="-1" autocomplete="off"></label>
           <p class="error" id="error" role="alert" hidden></p>
-          <button class="btn primary" type="submit">Request free trial</button>
+          <button class="btn primary" type="submit">Start free trial</button>
           <p class="muted small">We use these details to set up your trial and contact you about it. <a href="/privacy">Privacy</a></p>
         </form>
       </div>
       <div id="done" role="status" hidden>
-        <h1>Request received</h1>
-        <p class="muted">We check every request ourselves. Once yours is approved, the login details arrive at <b id="done-email"></b>. If you don't see them, look in spam too.</p>
-        <p class="muted">Your Instagram account must be a professional (business or creator) account.</p>
+        <h1>Check your email</h1>
+        <p class="muted">We sent a link to <b id="done-email"></b>. Open it to confirm your address and start your trial.</p>
+        <p class="muted">Nothing there after a minute? Look in spam or promotions.</p>
+        <p class="error" id="resend-error" role="alert" hidden></p>
+        <div class="trial-acts"><button class="btn" type="button" id="resend" disabled>Send again</button><button class="btn ghost" type="button" id="change">Change email</button></div>
       </div>
       <div id="closed" hidden>
         <h1>Trials are closed right now</h1>

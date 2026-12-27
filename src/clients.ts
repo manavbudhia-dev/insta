@@ -44,7 +44,7 @@ export function ownerUpsell(): { message: string; contact: string } {
   }
 }
 
-async function call(c: Client, method: 'GET' | 'PUT', path: string, body?: unknown): Promise<any> {
+async function call(c: Client, method: 'GET' | 'PUT' | 'POST', path: string, body?: unknown): Promise<any> {
   const res = await fetch(`${c.internal}/internal${path}`, {
     method,
     headers: { 'X-Control-Secret': c.secret, ...(body ? { 'Content-Type': 'application/json' } : {}) },
@@ -58,6 +58,8 @@ async function call(c: Client, method: 'GET' | 'PUT', path: string, body?: unkno
 
 /** One client's switches, account and trial, straight from its instance. */
 export const clientStatus = (c: Client) => call(c, 'GET', '/status');
+/** A sign-in link that works once, for five minutes. */
+export const clientLoginLink = (c: Client): Promise<{ path: string }> => call(c, 'POST', '/login-link');
 
 const view = (c: Client, s: any) => ({ name: c.name, url: c.url, ig: c.ig, online: true, ...s });
 const offline = (c: Client, e: unknown) => ({ name: c.name, url: c.url, ig: c.ig, online: false, error: (e as Error).message || 'unreachable' });

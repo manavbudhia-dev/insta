@@ -1,4 +1,4 @@
-/* Public free trial form. */
+/* Public free trial form: name and email, then "check your email". */
 (() => {
   const $ = (s) => document.querySelector(s);
   const form = $('#form');
@@ -11,23 +11,47 @@
     if (d.contact.includes('@')) a.href = 'mailto:' + d.contact;
     show('closed');
   }).catch(() => { /* the form still works */ });
-  form.onsubmit = async (e) => {
-    e.preventDefault();
-    const btn = form.querySelector('button');
-    const err = $('#error');
-    err.hidden = true;
-    btn.disabled = true;
+
+  /** Returns what went wrong, or ''. */
+  async function send() {
     try {
       const r = await fetch('/api/trial', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(Object.fromEntries(new FormData(form))) });
       const j = await r.json().catch(() => ({}));
-      if (!r.ok) throw new Error(j.error || 'Something went wrong. Please try again.');
-      $('#done-email').textContent = form.email.value.trim();
-      show('done');
-    } catch (x) {
-      err.textContent = x instanceof TypeError ? 'No connection. Please try again.' : x.message;
-      err.hidden = false;
-    } finally {
-      btn.disabled = false;
-    }
+      return r.ok ? '' : j.error || 'Something went wrong. Please try again.';
+    } catch { return 'No connection. Please try again.'; }
+  }
+  let timer;
+  function cooldown() {
+    const b = $('#resend');
+    let left = 60;
+    clearInterval(timer);
+    b.disabled = true;
+    const tick = () => {
+      b.textContent = left > 0 ? `Send again in ${left}s` : 'Send again';
+      if (left-- <= 0) { b.disabled = false; clearInterval(timer); }
+    };
+    tick();
+    timer = setInterval(tick, 1000);
+  }
+  const say = (el, msg) => { el.textContent = msg; el.hidden = !msg; };
+  form.onsubmit = async (e) => {
+    e.preventDefault();
+    const btn = form.querySelector('[type=submit]');
+    btn.disabled = true;
+    say($('#error'), '');
+    const err = await send();
+    btn.disabled = false;
+    if (err) return say($('#error'), err);
+    $('#done-email').textContent = form.email.value.trim();
+    say($('#resend-error'), '');
+    show('done');
+    cooldown();
   };
+  $('#resend').onclick = async () => {
+    $('#resend').disabled = true;
+    const err = await send();
+    say($('#resend-error'), err);
+    cooldown();
+  };
+  $('#change').onclick = () => { show('open'); form.email.focus(); };
 })();

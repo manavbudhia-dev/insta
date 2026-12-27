@@ -1,0 +1,67 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="Try Autopilot by Zealcoder free: automatic replies to Instagram DMs and comments. No card needed.">
+  <meta name="theme-color" content="#090a1f">
+  <meta name="robots" content="noindex">
+  <meta name="referrer" content="no-referrer">
+  <title>Start your trial · Autopilot</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/home.css">
+  <link rel="stylesheet" href="/apps.css">
+</head>
+<body>
+  <main class="login">
+    <section class="panel trial-card" id="card">
+      <a class="brand" href="/autopilot"><span class="logo"><svg viewBox="0 0 24 24" width="28" height="28" aria-hidden="true"><defs><linearGradient id="g-bolt" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#8b5cf6"/><stop offset="1" stop-color="#4f46e5"/></linearGradient></defs><path d="M13.5 1.5 4 13.2h6.2L9 22.5l10-12.4h-6.3z" fill="url(#g-bolt)" stroke="url(#g-bolt)" stroke-width="1.2" stroke-linejoin="round"/></svg></span>Autopilot</a>
+      <div id="loading"><p class="muted">Checking your link…</p></div>
+      <div id="setup" hidden>
+        <p class="trial-ok"><b id="email"></b> is confirmed</p>
+        <h1>Your Instagram account</h1>
+        <form id="form">
+          <div id="ig-chat" class="trial-step" hidden>
+            <p>Send this code as a message to <b id="ig-user"></b>. We read your username from it.</p>
+            <div class="trial-code"><code id="code"></code><button class="btn" type="button" id="copy">Copy</button></div>
+            <a class="btn primary" id="ig-link" target="_blank" rel="noopener">Copy code and open Instagram</a>
+            <p class="muted small" id="ig-wait" role="status" hidden>Waiting for your message…</p>
+            <p class="or"><span>or type it</span></p>
+          </div>
+          <p class="trial-ok" id="ig-done" hidden></p>
+          <label id="ig-field">Instagram username<input name="ig" autocapitalize="none" autocorrect="off" spellcheck="false" maxlength="200" placeholder="sweetbakes"></label>
+          <label id="phone-field">WhatsApp number <span class="muted small">optional</span><input name="phone" type="tel" autocomplete="tel" maxlength="24" placeholder="+91 98765 43210"></label>
+          <a class="btn" id="wa-link" target="_blank" rel="noopener" hidden>Confirm my WhatsApp number (optional)</a>
+          <p class="trial-ok" id="phone-done" hidden></p>
+          <p class="error" id="error" role="alert" hidden></p>
+          <button class="btn primary" type="submit" id="go">Start free trial</button>
+          <p class="muted small">Your account must be a business or creator account.</p>
+        </form>
+      </div>
+      <div id="working" role="status" hidden>
+        <h1>Setting up your workspace</h1>
+        <p class="muted">This takes about two minutes. Keep this page open, or close it and use the email we send you.</p>
+        <div class="trial-bar-run" aria-hidden="true"><i></i></div>
+      </div>
+      <div id="ready" hidden>
+        <h1>Your trial is ready</h1>
+        <p class="muted">Your password is in the email we sent you. Right now you can go in without it.</p>
+        <p class="error" id="open-error" role="alert" hidden></p>
+        <button class="btn primary" type="button" id="open-app">Open my Autopilot</button>
+      </div>
+      <div id="waiting" role="status" hidden>
+        <h1>We will email you soon</h1>
+        <p class="muted" id="waiting-text"></p>
+      </div>
+      <div id="expired" hidden>
+        <h1>This link has expired</h1>
+        <p class="muted" id="expired-text">Ask for a new one. It takes a few seconds.</p>
+        <a class="btn primary" href="/trial">Get a new link</a>
+      </div>
+    </section>
+  </main>
+  <script src="/trial-setup.js"></script>
+</body>
+</html>

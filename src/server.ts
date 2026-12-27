@@ -3,16 +3,16 @@ import { fileURLToPath } from 'node:url';
 import express from 'express';
 import { assertConfig, config, googleConfigured } from './config.js';
 import { api } from './api.js';
-import { APPS, appEnabled, appsView, controlRouter, lastActivity, type AppId } from './apps.js';
+import { APPS, appEnabled, appsView, controlRouter, lastActivity, managed, type AppId } from './apps.js';
 import { clientsAvailable, clientsRouter } from './clients.js';
-import { checkToken, currentUser, endSession, isLoggedIn, login, logout, makeToken, passwordLoginEnabled, requireLogin } from './auth.js';
+import { checkToken, currentUser, endSession, isLoggedIn, login, logout, makeToken, passwordLoginEnabled, requireLogin, startSession } from './auth.js';
 import { googleRouter } from './google.js';
 import { leadFinderRouter } from './leadsync.js';
 import { routerRouter } from './leadrouter.js';
 import { alertRecipients, mailConfigured, notifyOwner, sendMail } from './mail.js';
 import { createLinkedInApp } from './linkedin/server.js';
 import { createWhatsAppApp } from './whatsapp/routes.js';
-import { db, getSetting, log, redact } from './db.js';
+import { db, firstTime, getSetting, log, redact } from './db.js';
 import { authorizeUrl, exchangeCode, sealStoredToken, startWebhookWatch } from './instagram.js';
 import { startFlowTimer } from './flows.js';
 import { startSnapshots } from './insights.js';
@@ -160,6 +160,12 @@ app.get('/api/session', (req, res) => {
   res.json({ loggedIn: !!user, google: googleConfigured(), password: passwordLoginEnabled(), ...(user ? { user } : {}) });
 });
 app.use('/auth/google', googleRouter);
+// One-time sign-in link for someone on trial; the main instance asks for it over the control API.
+app.get('/auth/trial', (req, res) => {
+  const t = String(req.query.t ?? '');
+  if (managed() && checkToken('trial-login', t) && firstTime(`trial-login:${t.split('.')[2]}`)) startSession(req, res, { method: 'password' });
+  res.redirect('/');
+});
 
 // Email (Resend): whether it is set up, and a test message to the alert address.
 app.get('/api/mail', requireLogin, (_req, res) => void res.json({ configured: mailConfigured(), from: config.mailFrom || null, alertTo: alertRecipients() }));
@@ -221,6 +227,7 @@ app.get('/', (_req, res) => res.sendFile(path.join(publicDir, 'home.html')));
 app.get(['/dm', '/dm/'], locked('dm', () => false), (_req, res) => res.sendFile(path.join(publicDir, 'index.html')));
 app.get(['/scheduler', '/scheduler/'], locked('scheduler', () => false), (_req, res) => res.sendFile(path.join(publicDir, 'index.html')));
 app.get('/locked', (_req, res) => res.sendFile(path.join(publicDir, 'locked.html')));
+app.get('/trial/setup', (_req, res) => res.sendFile(path.join(publicDir, 'trial-setup.html')));
 app.get('/trial', (_req, res) => res.sendFile(path.join(publicDir, 'trial.html')));
 app.get('/clients', (_req, res) => res.sendFile(path.join(publicDir, 'clients.html')));
 app.use(themedPages(publicDir));

@@ -1,11 +1,13 @@
 /** Free trials: public signup, owner approval, the server-side command line, expiry on the client instance, extend and make permanent. */
 import assert from 'node:assert/strict';
 import { spawn, type ChildProcess } from 'node:child_process';
+import crypto from 'node:crypto';
 import fs from 'node:fs';
 import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
 import { after, before, test } from 'node:test';
+import { emailKey, emailProblem } from '../src/emailcheck.js';
 import Database from 'better-sqlite3';
 
 const MAIN = 'http://127.0.0.1:34851';
@@ -27,7 +29,7 @@ const env = (url: string, extra: Record<string, string>) => ({
   ...process.env, PORT: new URL(url).port, BASE_URL: url, ADMIN_PASSWORD: 'correct-horse-battery', SESSION_SECRET: 's'.repeat(32), META_APP_SECRET: 'x'.repeat(20),
   GRAPH_BASE: 'http://127.0.0.1:1', RESEND_API_KEY: 're_test', MAIL_FROM: 'Autopilot <a@zealcoder.in>', RESEND_BASE: 'http://127.0.0.1:34853', SIGNIN_ALERTS: 'false', TRIAL_TICK_MS: '200', ...extra,
 });
-const mainEnv = env(MAIN, { DATA_DIR: mainDir, CLIENTS_FILE: clientsFile, ALERT_EMAIL: 'owner@zealcoder.in' });
+const mainEnv = env(MAIN, { DATA_DIR: mainDir, CLIENTS_FILE: clientsFile, ALERT_EMAIL: 'owner@zealcoder.in', TRIAL_MAX_ACTIVE: '3', EMAIL_DNS_CHECK: '0' });
 const clientEnv = env(CLIENT, { DATA_DIR: clientDir, CONTROL_SECRET: SECRET, ALERT_EMAIL: 'baker@example.com', TRIAL_LENGTH_DAYS: '14', TRIAL_APPS: 'dm', TRIAL_CONTACT: 'hello@zealcoder.in' });
 const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
 async function until(ok: () => unknown, what: string) {
@@ -66,56 +68,129 @@ before(async () => {
 });
 after(() => { for (const p of procs) p.kill(); resend.close(); fs.rmSync(tmp, { recursive: true, force: true }); });
 
-test('signup form: public on the main instance, checks its input, one trial per person', async () => {
-  assert.deepEqual((await call(MAIN, '', 'GET', '/api/trial')).json, { open: true, days: 14, contact: 'hello@zealcoder.in' });
-  assert.equal((await fetch(MAIN + '/trial')).status, 200);
-  assert.equal((await call(CLIENT, '', 'POST', '/api/trial', { name: 'a', email: 'a@b.co', ig: 'a' })).status, 404, 'not on client instances');
-  const ok = { name: 'Meera', business: 'Sweet Bakes', email: 'Meera@Example.com', ig: 'https://www.instagram.com/Sweet.Bakes/?hl=en', phone: '+91 98765 43210' };
-  assert.equal((await signup({ ...ok, name: '' }, '2.0.0.1')).status, 400);
-  assert.equal((await signup({ ...ok, email: 'x$(id)@b.co' }, '2.0.0.1')).status, 400);
-  assert.equal((await signup({ ...ok, ig: 'a b;rm' }, '2.0.0.1')).status, 400);
-  assert.equal((await signup({ ...ok, name: { a: 1 } }, '2.0.0.1')).status, 400);
-  assert.equal((await call(MAIN, '', 'POST', '/api/trial', ok, { Origin: 'https://evil.example' })).status, 403);
-  assert.equal((await signup({ ...ok, website: 'spam' })).status, 200, 'bots get a normal answer');
-  assert.equal((await signup(ok)).status, 200);
-  assert.equal((await signup({ ...ok, ig: 'other' })).status, 409);
-  assert.equal((await signup({ ...ok, email: 'new@example.com' })).status, 409);
-  assert.equal((await signup({ ...ok, email: 'n@example.com', ig: 'OldBakery' })).status, 409, 'an existing client');
-  await until(() => mails.some((m) => m.subject === 'New trial request: @sweet.bakes' && m.to[0] === 'owner@zealcoder.in'), 'owner alert');
-  for (let i = 0; i < 5; i++) await signup({ ...ok, email: `r${i}@example.com`, ig: `r${i}` }, '3.0.0.1');
-  assert.equal((await signup({ ...ok, email: 'r9@example.com', ig: 'r9' }, '3.0.0.1')).status, 429);
+const linkFor = (email: string) => /\/trial\/setup#([\w-]{43})/.exec(mails.filter((m) => m.to[0] === email).at(-1)?.text ?? '')?.[1] ?? '';
+const step = (p: string, token: string, body: any = {}) => call(MAIN, '', 'POST', `/api/trial${p}`, { token, ...body });
+const mdb = <T>(fn: (d: Database.Database) => T): T => { const d = new Database(path.join(mainDir, 'app.db')); try { return fn(d); } finally { d.close(); } };
+const sign = (raw: string) => 'sha256=' + crypto.createHmac('sha256', 'x'.repeat(20)).update(raw).digest('hex');
+
+test('email check: format, typos, throwaway inboxes, domains without email', async () => {
+  const dnsErr = (code: string) => () => Promise.reject(Object.assign(new Error(code), { code }));
+  const good = { resolveMx: async () => [{ exchange: 'mx.x' }], resolve4: async () => [] };
+  assert.equal(await emailProblem('meera.shah+shop@gmail.com', good), '');
+  for (const e of ['x', 'a@b', 'a..b@x.com', '.a@x.com', 'a@-x.com', 'a b@x.com', 'x$(id)@b.co']) assert.match(await emailProblem(e, good), /check the email/, e);
+  assert.equal(await emailProblem('meera@gmial.com', good), 'Did you mean meera@gmail.com?');
+  assert.match(await emailProblem('a@mailinator.com', good), /temporary/);
+  assert.match(await emailProblem('a@nope.example', { resolveMx: dnsErr('ENOTFOUND'), resolve4: dnsErr('ENOTFOUND') }), /does not receive email/);
+  assert.match(await emailProblem('a@nomail.com', { resolveMx: async () => [{ exchange: '' }], resolve4: async () => ['1.1.1.1'] }), /does not receive/);
+  assert.equal(await emailProblem('a@plain.com', { resolveMx: dnsErr('ENODATA'), resolve4: async () => ['1.1.1.1'] }), '');
+  assert.equal(await emailProblem('a@slow.com', { resolveMx: dnsErr('ETIMEOUT'), resolve4: dnsErr('ETIMEOUT') }), '', 'our own DNS trouble blocks nobody');
+  assert.equal(emailKey('M.eera+x@GoogleMail.com'), 'meera@gmail.com');
+  assert.equal(emailKey('a.b+x@zoho.com'), 'a.b@zoho.com');
 });
 
-test('the owner approves; the server command creates it, a failure can be retried', async () => {
+test('step 1: only a link is emailed, nothing starts, limits hold', async () => {
+  assert.deepEqual((await call(MAIN, '', 'GET', '/api/trial')).json, { open: true, days: 14, contact: 'hello@zealcoder.in' });
+  for (const p of ['/trial', '/trial/setup']) assert.equal((await fetch(MAIN + p)).status, 200);
+  assert.equal((await call(CLIENT, '', 'POST', '/api/trial', { name: 'a', email: 'a@gmail.com' })).status, 404, 'not on client instances');
+  const ok = { name: 'Meera', business: 'Sweet Bakes', email: 'Meera.Shah@Gmail.com' };
+  for (const name of ['', { a: 1 }, 'Win at http://x.io', 'visit evil.com now']) assert.equal((await signup({ ...ok, name }, '2.0.0.1')).status, 400, String(name));
+  assert.equal((await signup({ ...ok, email: 'a@mailinator.com' }, '2.0.0.1')).status, 400);
+  assert.equal((await call(MAIN, '', 'POST', '/api/trial', ok, { Origin: 'https://evil.example' })).status, 403);
+  assert.equal((await signup({ ...ok, website: 'spam' })).status, 200);
+  assert.equal(mails.length, 0);
+  assert.equal((await signup(ok)).status, 200);
+  assert.equal(mails.length, 1);
+  assert.ok(linkFor('meera.shah@gmail.com'));
+  // Same inbox written differently within a minute: same answer, no second email.
+  assert.equal((await signup({ ...ok, email: 'meerashah+2@gmail.com' })).status, 200);
+  assert.equal(mails.length, 1);
+  const l = (await call(MAIN, mc, 'GET', '/api/trials')).json;
+  assert.deepEqual([l.requests.length, l.unfinished], [0, 1]);
+  const row = mdb((d) => d.prepare('SELECT * FROM trial_requests').get()) as any;
+  assert.ok(!JSON.stringify(row).includes(linkFor('meera.shah@gmail.com')), 'only the hash is stored');
+  mdb((d) => d.prepare('UPDATE trial_requests SET mails = 5, mailed_at = mailed_at - 120000').run());
+  assert.equal((await signup(ok)).status, 429, 'five links a day');
+  for (let i = 0; i < 8; i++) await signup({ name: 'x', email: `bad${i}` }, '3.0.0.1');
+  assert.equal((await signup({ name: 'x', email: 'x@gmail.com' }, '3.0.0.1')).status, 429);
+});
+
+test('step 2: Instagram username and phone come from messages with the code', async () => {
+  const token = linkFor('meera.shah@gmail.com');
+  assert.equal((await step('/state', 'x'.repeat(43))).status, 410);
+  assert.equal((await step('/start', token, { ig: 'sweet.bakes' })).status, 400, 'the link has to be opened first');
+  let s = (await step('/state', token)).json;
+  assert.deepEqual([s.status, s.igChat, s.waChat], ['new', null, null], 'nothing connected: type it');
+  assert.match(s.code, /^AP-[A-Z2-9]{6}$/);
+  // Connect our Instagram account and a WhatsApp number.
+  mdb((d) => {
+    const set = d.prepare('INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value');
+    for (const [k, v] of Object.entries({ ig_user_id: '178', ig_username: 'zealcoder_in', ig_token: 'tok', wa_phone_id: '555', wa_token: 'tok', wa_display_phone: '+91 73301 10010', wa_display_name: 'Test Number' })) set.run(k, v);
+    d.prepare("INSERT INTO messages (igsid, direction, kind, created_at) VALUES ('9', 'in', 'dm', ?)").run(Date.now());
+    d.prepare("INSERT INTO contacts (igsid, username, first_seen, profile_checked) VALUES ('771', 'Sweet.Bakes', 1, 1)").run();
+  });
+  s = (await step('/state', token)).json;
+  assert.deepEqual([s.igChat.url, s.waChat], ['https://ig.me/m/zealcoder_in', null], "Meta's test number is not offered");
+  mdb((d) => d.prepare("UPDATE settings SET value = 'Zealcoder' WHERE key = 'wa_display_name'").run());
+  s = (await step('/state', token)).json;
+  assert.match(s.waChat, /^https:\/\/wa\.me\/917330110010\?text=AP-/);
+  const hook = (p: string, body: any) => { const raw = JSON.stringify(body); return fetch(MAIN + p, { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Hub-Signature-256': sign(raw) }, body: raw }); };
+  const dm = (from: string, text: string) => hook('/webhook', { object: 'instagram', entry: [{ id: '178', messaging: [{ sender: { id: from }, recipient: { id: '178' }, message: { mid: `m${Math.random()}`, text } }] }] });
+  await dm('771', 'AP-ZZZZZZ');
+  await dm('771', `hi ${s.code.toLowerCase()}`);
+  await until(async () => (await step('/state', token)).json.igVerified, 'username from the DM');
+  await hook('/whatsapp/webhook', { object: 'whatsapp_business_account', entry: [{ changes: [{ field: 'messages', value: { metadata: { phone_number_id: '555' }, messages: [{ from: '919876543210', id: 'w1', type: 'text', text: { body: `${s.code} (send this to confirm my number)` } }] } }] }] });
+  await until(async () => (await step('/state', token)).json.phoneVerified, 'number from WhatsApp');
+  s = (await step('/state', token)).json;
+  assert.deepEqual([s.ig, s.phone], ['sweet.bakes', '+919876543210']);
+  // A typed name cannot replace the confirmed one.
+  s = (await step('/start', token, { ig: 'someoneelse', phone: '1' })).json;
+  assert.deepEqual([s.status, s.ig, s.code], ['approved', 'sweet.bakes', undefined]);
+  await until(() => mails.some((m) => m.subject === 'New trial started: @sweet.bakes' && m.to[0] === 'owner@zealcoder.in' && /confirmed by DM/.test(m.text)), 'owner alert');
+});
+
+test('the server creates it; a failure can be retried; one click opens the dashboard', async () => {
+  const token = linkFor('meera.shah@gmail.com');
+  assert.equal((await step('/open', token)).status, 409);
+  const row = /^(\d+)\tsweet-bakes\tsweet\.bakes\tmeera\.shah@gmail\.com\t14\tdm\n$/.exec(await cli(['next']));
+  const id = row![1];
+  await cli(['failed', id], 'DNS is missing');
+  assert.equal((await step('/state', token)).json.status, 'failed');
+  assert.equal((await call(MAIN, mc, 'POST', `/api/trials/${id}/approve`, {})).status, 200);
+  await cli(['ready', id, 'https://sweet-bakes.zealcoder.in'], 'pw-abc-123');
+  const m = mails.filter((x) => x.to[0] === 'meera.shah@gmail.com').at(-1);
+  assert.match(m.text, /https:\/\/sweet-bakes\.zealcoder\.in\nPassword: pw-abc-123/);
+  assert.ok(!mails.some((x) => x.to[0] === 'owner@zealcoder.in' && x.text.includes('pw-abc-123')));
+  fs.writeFileSync(clientsFile, JSON.stringify([...JSON.parse(fs.readFileSync(clientsFile, 'utf8')), { name: 'sweet-bakes', url: CLIENT, internal: CLIENT, ig: 'sweet.bakes', secret: SECRET }]));
+  const { url } = (await step('/open', token)).json;
+  const first = await fetch(url, { redirect: 'manual' });
+  const cookie = first.headers.get('set-cookie')!.split(';')[0];
+  assert.equal((await call(CLIENT, cookie, 'GET', '/api/session')).json.loggedIn, true);
+  assert.equal((await fetch(url, { redirect: 'manual' })).headers.get('set-cookie'), null, 'works once');
+  assert.equal((await fetch(MAIN + new URL(url).pathname + new URL(url).search, { redirect: 'manual' })).headers.get('set-cookie'), null, 'not on the main instance');
+  const l = (await call(MAIN, mc, 'GET', '/api/trials')).json;
+  assert.deepEqual([l.requests[0].status, l.requests[0].ig_ok, l.requests[0].token_hash, l.active], ['ready', 1, undefined, 1]);
+});
+
+test('typed usernames, and approval by the owner once the places are taken', async () => {
+  mdb((d) => d.prepare("INSERT INTO trial_requests (name, email, email_key, ig, status, client, created_at) VALUES ('a', 'a@x.co', 'a@x.co', 'a1', 'approved', 'a1', 1), ('b', 'b@x.co', 'b@x.co', 'b1', 'failed', 'b1', 1)").run());
+  assert.equal((await signup({ name: 'Ravi', email: 'ravi.k@gmail.com' }, '4.0.0.1')).status, 200);
+  const t = linkFor('ravi.k@gmail.com');
+  await step('/state', t);
+  for (const ig of ['', 'a b;rm', '../x', '.dot']) assert.equal((await step('/start', t, { ig })).status, 400, ig);
+  assert.equal((await step('/start', t, { ig: '@Sweet.Bakes' })).status, 409);
+  assert.equal((await step('/start', t, { ig: 'OldBakery' })).status, 409);
+  assert.equal((await step('/start', t, { ig: 'ravis.cakes', phone: '12345' })).status, 400);
+  assert.equal((await step('/start', t, { ig: 'https://www.instagram.com/Ravis.Cakes/?hl=en' })).json.status, 'pending', 'TRIAL_MAX_ACTIVE reached');
+  const r = (await call(MAIN, mc, 'GET', '/api/trials')).json.requests.find((x: any) => x.ig === 'ravis.cakes');
+  assert.deepEqual([r.email_ok, r.ig_ok, r.suggested], [1, 0, 'ravis-cakes']);
+  const approve = (name: string) => call(MAIN, mc, 'POST', `/api/trials/${r.id}/approve`, { name });
+  assert.equal((await approve('Bad Name!')).status, 400);
+  assert.equal((await approve('admin')).status, 409);
+  assert.equal((await approve('sweet-bakes')).status, 409);
+  assert.equal((await approve('ravis')).status, 200);
+  assert.equal((await approve('ravis')).status, 409, 'only once');
   assert.equal((await call(MAIN, '', 'GET', '/api/trials')).status, 401);
   assert.equal((await call(CLIENT, cc, 'GET', '/api/trials')).status, 404);
-  const l = (await call(MAIN, mc, 'GET', '/api/trials')).json;
-  assert.equal(l.requests.length, 6, 'the bot request was not stored');
-  const r = l.requests.find((x: any) => x.ig === 'sweet.bakes');
-  assert.equal(r.suggested, 'sweet-bakes');
-  assert.equal(await cli(['next']), '', 'nothing before approval');
-  const approve = (name: string, id = r.id) => call(MAIN, mc, 'POST', `/api/trials/${id}/approve`, { name });
-  assert.equal((await approve('Bad Name!')).status, 400);
-  assert.equal((await approve('oldbakery')).status, 409);
-  assert.equal((await approve('admin')).status, 409);
-  assert.equal((await approve('sweetbakes')).status, 200);
-  assert.equal((await approve('sweetbakes')).status, 409, 'only once');
-  const other = l.requests.find((x: any) => x.ig === 'r0');
-  assert.equal((await approve('sweetbakes', other.id)).status, 409, 'name already promised');
-  assert.equal(await cli(['next']), `${r.id}\tsweetbakes\tsweet.bakes\tmeera@example.com\t14\tdm\n`);
-  await cli(['failed', String(r.id)], 'DNS is missing');
-  let now = (await call(MAIN, mc, 'GET', '/api/trials')).json.requests.find((x: any) => x.id === r.id);
-  assert.deepEqual([now.status, now.error], ['failed', 'DNS is missing']);
-  assert.equal((await approve('')).status, 200);
-  assert.match(await cli(['next']), /\tsweetbakes\t/);
-  await cli(['ready', String(r.id), 'https://sweetbakes.zealcoder.in'], 'pw-abc-123');
-  const m = mails.find((x) => x.to[0] === 'meera@example.com');
-  assert.match(m.text, /https:\/\/sweetbakes\.zealcoder\.in\nPassword: pw-abc-123/);
-  assert.ok(!mails.some((x) => x.to[0] === 'owner@zealcoder.in' && x.text.includes('pw-abc-123')));
-  now = (await call(MAIN, mc, 'GET', '/api/trials')).json.requests.find((x: any) => x.id === r.id);
-  assert.deepEqual([now.status, now.mailed], ['ready', 1]);
-  assert.equal(await cli(['next']), '');
-  assert.equal((await call(MAIN, mc, 'POST', `/api/trials/${other.id}/decline`)).status, 200);
 });
 
 test('a trial instance starts with 14 days and only the trial tools', async () => {

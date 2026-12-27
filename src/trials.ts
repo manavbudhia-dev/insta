@@ -1,13 +1,18 @@
 /**
- * Free trials, owner side (main instance only): the public signup form at /trial, the owner's approve / decline on the
- * Clients page, and alerts when a client's trial is about to end. The app never creates instances itself: an approved
- * request waits here until scripts/client.sh trials, on the server, picks it up through src/trialcli.ts.
+ * Free trials, owner side (main instance only). A person gives name and email at /trial, opens the link we email them
+ * (that proves the address), then picks their Instagram account on /trial/setup: by sending us a code as a DM, which
+ * tells us their username, or by typing it. The trial starts by itself while there is room (TRIAL_MAX_ACTIVE); after
+ * that it waits for the owner's Approve on the Clients page. Also alerts the owner when a trial is about to end.
+ * The app never creates instances itself: an approved request waits here until scripts/client.sh trials, on the
+ * server, picks it up through src/trialcli.ts.
  */
+import crypto from 'node:crypto';
 import express from 'express';
 import { APPS, managed } from './apps.js';
-import { clients, clientStatus } from './clients.js';
+import { clientLoginLink, clients, clientStatus } from './clients.js';
 import { config } from './config.js';
 import { db, getSetting, log, redact, setSetting } from './db.js';
+import { emailKey, emailProblem } from './emailcheck.js';
 import { mailConfigured, notifyOwner, sendMail } from './mail.js';
 
 db.exec(`
@@ -18,17 +23,36 @@ CREATE TABLE IF NOT EXISTS trial_requests (
   email TEXT NOT NULL,
   ig TEXT NOT NULL,
   phone TEXT NOT NULL DEFAULT '',
-  status TEXT NOT NULL DEFAULT 'pending', -- pending | approved | ready | failed | declined
+  status TEXT NOT NULL DEFAULT 'pending', -- new (not finished yet) | pending | approved | ready | customer | failed | declined
   client TEXT,                            -- instance name, chosen on approval
   error TEXT,
   mailed INTEGER NOT NULL DEFAULT 0,      -- the login details were emailed
   created_at INTEGER NOT NULL,
   decided_at INTEGER
 );`);
+{
+  const have = new Set((db.prepare('PRAGMA table_info(trial_requests)').all() as { name: string }[]).map((c) => c.name));
+  const add = (c: string, ddl: string) => { if (!have.has(c)) db.exec(`ALTER TABLE trial_requests ADD COLUMN ${c} ${ddl}`); };
+  add('email_key', "TEXT NOT NULL DEFAULT ''");
+  add('email_ok', 'INTEGER NOT NULL DEFAULT 0');
+  add('ig_ok', 'INTEGER NOT NULL DEFAULT 0');    // proved by a DM from that account
+  add('phone_ok', 'INTEGER NOT NULL DEFAULT 0'); // proved by a WhatsApp message from that number
+  add('token_hash', 'TEXT');                     // the emailed link; only its hash is kept
+  add('token_until', 'INTEGER NOT NULL DEFAULT 0');
+  add('code', 'TEXT');                           // what they send us by DM or WhatsApp
+  add('code_until', 'INTEGER NOT NULL DEFAULT 0');
+  add('mails', 'INTEGER NOT NULL DEFAULT 0');
+  add('mailed_at', 'INTEGER NOT NULL DEFAULT 0');
+  for (const x of db.prepare("SELECT id, email FROM trial_requests WHERE email_key = ''").all() as { id: number; email: string }[]) {
+    db.prepare('UPDATE trial_requests SET email_key = ? WHERE id = ?').run(emailKey(x.email), x.id);
+  }
+}
 
 export interface TrialRequest {
   id: number; name: string; business: string; email: string; ig: string; phone: string; status: string;
   client: string | null; error: string | null; mailed: number; created_at: number; decided_at: number | null;
+  email_key: string; email_ok: number; ig_ok: number; phone_ok: number; token_hash: string | null; token_until: number;
+  code: string | null; code_until: number; mails: number; mailed_at: number;
 }
 
 export const trialDays = (): number => {
@@ -39,19 +63,23 @@ export function trialApps(): string {
   const want = (process.env.TRIAL_APPS ?? '').split(',').map((s) => s.trim());
   return APPS.filter((a) => want.includes(a)).join(',') || 'dm';
 }
-export const trialsOpen = () => !managed() && trialDays() > 0;
+/** Open only when email works: without it nobody could confirm their address. */
+export const trialsOpen = () => !managed() && trialDays() > 0 && mailConfigured();
+const num = (key: string, fallback: number) => {
+  const v = (process.env[key] ?? '').trim();
+  return /^\d+$/.test(v) ? Number(v) : fallback;
+};
 const contact = () => (process.env.TRIAL_CONTACT ?? '').trim() || config.mailReplyTo || 'hello@zealcoder.in';
 
 /** Same rules as scripts/client.sh: these values end up in a command line and an .env file. */
 export const NAME_RE = /^[a-z0-9][a-z0-9-]{1,30}$/;
-const EMAIL_RE = /^[A-Za-z0-9._%+-]{1,64}@[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,24}$/;
 const IG_RE = /^[A-Za-z0-9._]{1,30}$/;
 const RESERVED = ['insta', 'www', 'app', 'api', 'n8n', 'mail', 'admin', 'shared'];
 
 const byId = (id: unknown) => db.prepare('SELECT * FROM trial_requests WHERE id = ?').get(Number(id)) as TrialRequest | undefined;
 const nameTaken = (name: string, id = 0) =>
   RESERVED.includes(name) || clients().some((c) => c.name === name)
-  || !!db.prepare("SELECT 1 FROM trial_requests WHERE client = ? AND id != ? AND status IN ('approved', 'ready', 'failed')").get(name, id);
+  || !!db.prepare("SELECT 1 FROM trial_requests WHERE client = ? AND id != ? AND status IN ('approved', 'ready', 'customer', 'failed')").get(name, id);
 
 /** A free subdomain name made from the Instagram username, e.g. sweet.bakes -> sweet-bakes. */
 export function suggestName(ig: string): string {
@@ -63,56 +91,219 @@ export function suggestName(ig: string): string {
   }
 }
 
-// ---------- public form ----------
+// ---------- public signup ----------
+const HOUR = 3600_000;
+const LINK_MS = 24 * HOUR;
 const hits = new Map<string, { n: number; reset: number }>();
-function limited(ip: string): boolean {
+function limited(key: string, max: number): boolean {
   const now = Date.now();
   for (const [k, v] of hits) if (v.reset <= now) hits.delete(k);
-  const h = hits.get(ip) ?? { n: 0, reset: now + 3600_000 };
+  const h = hits.get(key) ?? { n: 0, reset: now + HOUR };
   h.n++;
-  hits.set(ip, h);
-  return h.n > 5;
+  hits.set(key, h);
+  return h.n > max;
 }
 const line = (v: unknown, max: number) => (typeof v === 'string' ? v : '').replace(/[\u0000-\u001f\u007f]+/g, ' ').trim().slice(0, max);
+const sha = (v: string) => crypto.createHash('sha256').update(v).digest('hex');
+class Bad extends Error { constructor(message: string, readonly status = 400) { super(message); } }
+const wrap = (fn: (req: express.Request) => unknown): express.RequestHandler => async (req, res) => {
+  try {
+    if (!trialsOpen()) throw new Bad('Free trials are not open right now.', 404);
+    res.json(await fn(req));
+  } catch (e) {
+    const known = e instanceof Bad;
+    if (!known) log('error', `Trial signup: ${redact((e as Error).message)}`);
+    res.status(known ? e.status : 500).json({ error: known ? e.message : 'Something went wrong. Please try again.' });
+  }
+};
+
+/** Emails the link. At most one a minute and five a day per address, and a daily total, so the form cannot be used to spam people. */
+async function sendLink(r: TrialRequest): Promise<void> {
+  const now = Date.now();
+  if (now - r.mailed_at < 60_000) return;
+  const today = r.mailed_at > now - 24 * HOUR ? r.mails : 0;
+  if (today >= 5) throw new Bad(`We already sent several links to this address today. Look in spam too, or write to ${contact()}.`, 429);
+  const day = `trial_mails_${new Date(now).toISOString().slice(0, 10)}`;
+  const sent = Number(getSetting(day)) || 0;
+  if (sent >= num('TRIAL_MAILS_PER_DAY', 60)) throw new Bad(`Too many signups today. Please try again tomorrow or write to ${contact()}.`, 503);
+  const token = crypto.randomBytes(32).toString('base64url');
+  // Counted before sending, so parallel requests cannot slip past the limits.
+  setSetting(day, sent + 1);
+  db.prepare("DELETE FROM settings WHERE key LIKE 'trial_mails_%' AND key != ?").run(day);
+  db.prepare('UPDATE trial_requests SET mails = ?, mailed_at = ? WHERE id = ?').run(today + 1, now, r.id);
+  try {
+    // After the #, so the token never reaches a server log.
+    await sendMail({
+      to: r.email, tag: 'trial', replyTo: contact(), subject: 'Confirm your email to start your Autopilot trial',
+      text: `Hi ${r.name},\n\nOpen this link to confirm your email and start your free trial:\n${config.baseUrl}/trial/setup#${token}\n\nIt works for 24 hours. If you did not ask for this, ignore this email and nothing happens.`,
+    });
+  } catch (e) {
+    log('warn', `Trial link could not be emailed: ${redact((e as Error).message)}`);
+    db.prepare('UPDATE trial_requests SET mailed_at = 0 WHERE id = ?').run(r.id);
+    throw new Bad('We could not send the email. Please check the address and try again.', 502);
+  }
+  db.prepare('UPDATE trial_requests SET token_hash = ?, token_until = ? WHERE id = ?').run(sha(token), now + LINK_MS, r.id);
+}
 
 export const trialSignup = express.Router();
 trialSignup.get('/', (_req, res) => void res.json({ open: trialsOpen(), days: trialDays(), contact: contact() }));
-trialSignup.post('/', (req, res) => {
-  const bad = (status: number, error: string) => void res.status(status).json({ error });
-  if (!trialsOpen()) return bad(404, 'Free trials are not open right now.');
+
+// Step 1: name and email. The answer does not say whether the address is already known.
+trialSignup.post('/', wrap(async (req) => {
   const b = req.body ?? {};
-  if (line(b.website, 10)) return void res.json({ ok: true }); // hidden field: only bots fill it in
-  const r = {
-    name: line(b.name, 80), business: line(b.business, 120), email: line(b.email, 200).toLowerCase(), phone: line(b.phone, 24),
-    ig: line(b.ig, 200).replace(/^(https?:\/\/)?(www\.)?instagram\.com\//i, '').replace(/^@/, '').replace(/[/?#].*$/, '').toLowerCase(),
-  };
-  if (!r.name) return bad(400, 'Please enter your name.');
-  if (!EMAIL_RE.test(r.email)) return bad(400, 'Please check the email address.');
-  if (!IG_RE.test(r.ig)) return bad(400, 'Please enter your Instagram username, for example sweetbakes.');
-  if (r.phone && !/^\+?[\d\s()-]{8,24}$/.test(r.phone)) return bad(400, 'Please check the WhatsApp number, or leave it empty.');
-  if (limited(req.ip ?? 'unknown')) return bad(429, 'Too many requests from here. Please try again in an hour.');
-  if (db.prepare("SELECT 1 FROM trial_requests WHERE (email = ? OR ig = ?) AND status != 'declined'").get(r.email, r.ig) || clients().some((c) => c.ig.toLowerCase().split(',').includes(r.ig))) {
-    return bad(409, `A trial was already requested with this email or Instagram account. For help, write to ${contact()}.`);
+  if (line(b.website, 10)) return { ok: true }; // hidden field: only bots fill it in
+  const name = line(b.name, 80);
+  const email = line(b.email, 201).toLowerCase();
+  // The name goes into an email to that address, so it must not carry a message or a link.
+  if (!name || [...name].length > 50 || /[<>/\\@:]|www\.|\.\w{2,}/i.test(name)) throw new Bad('Please enter just your name.');
+  if (limited(`ip:${req.ip}`, num('TRIAL_SIGNUPS_PER_HOUR', 8))) throw new Bad('Too many requests from here. Please try again in an hour.', 429);
+  const problem = await emailProblem(email);
+  if (problem) throw new Bad(problem);
+  const key = emailKey(email);
+  db.prepare("DELETE FROM trial_requests WHERE status = 'new' AND created_at < ?").run(Date.now() - 7 * 24 * HOUR);
+  let r = db.prepare('SELECT * FROM trial_requests WHERE email_key = ? ORDER BY id DESC LIMIT 1').get(key) as TrialRequest | undefined;
+  if (r?.status === 'declined') throw new Bad(`Please write to ${contact()} about a trial.`, 409);
+  if (!r) {
+    r = byId(db.prepare("INSERT INTO trial_requests (name, business, email, email_key, ig, status, created_at) VALUES (?, ?, ?, ?, '', 'new', ?)").run(name, line(b.business, 120), email, key, Date.now()).lastInsertRowid)!;
+  } else if (r.status === 'new' && !r.email_ok) {
+    db.prepare('UPDATE trial_requests SET name = ?, business = ?, email = ? WHERE id = ?').run(name, line(b.business, 120), email, r.id);
+    r = byId(r.id)!;
   }
-  const { n } = db.prepare("SELECT COUNT(*) AS n FROM trial_requests WHERE status = 'pending'").get() as { n: number };
-  if (n >= 200) return bad(503, `We have too many requests right now. Please write to ${contact()}.`);
-  const id = db.prepare('INSERT INTO trial_requests (name, business, email, ig, phone, created_at) VALUES (@name, @business, @email, @ig, @phone, @now)').run({ ...r, now: Date.now() }).lastInsertRowid;
-  log('info', `New trial request from @${r.ig}`);
+  await sendLink(r);
+  return { ok: true };
+}));
+
+// ---------- step 2, with the emailed link ----------
+const CODE_CHARS = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+const newCode = () => Array.from({ length: 6 }, () => CODE_CHARS[crypto.randomInt(CODE_CHARS.length)]).join('');
+
+function byToken(req: express.Request): TrialRequest {
+  const t = typeof req.body?.token === 'string' ? req.body.token : '';
+  const r = /^[\w-]{43}$/.test(t) ? (db.prepare('SELECT * FROM trial_requests WHERE token_hash = ? AND token_until > ?').get(sha(t), Date.now()) as TrialRequest | undefined) : undefined;
+  if (!r) throw new Bad('This link has expired. Ask for a new one.', 410);
+  return r;
+}
+/** Our Instagram account people send the code to. Only offered while DMs really reach this server. */
+function igChannel(): string | null {
+  const user = getSetting('ig_username');
+  if (!user || !getSetting('ig_token') || !IG_RE.test(user) || process.env.TRIAL_IG_CODE === '0') return null;
+  const seen = db.prepare("SELECT 1 FROM messages WHERE direction = 'in' AND kind != 'comment' AND created_at > ? LIMIT 1").get(Date.now() - 30 * 24 * HOUR);
+  return seen || process.env.TRIAL_IG_CODE === '1' ? user : null;
+}
+/** Our WhatsApp number, unless it is Meta's test number. People message us first, so no OTP has to be paid for. */
+function waChannel(): string | null {
+  const digits = getSetting('wa_display_phone').replace(/\D/g, '');
+  if (process.env.TRIAL_WA_CODE === '0' || !getSetting('wa_phone_id') || !getSetting('wa_token') || digits.length < 8) return null;
+  return /test number/i.test(getSetting('wa_display_name')) ? null : digits;
+}
+function view(r: TrialRequest) {
+  if (r.status === 'new' && (!r.code || r.code_until < Date.now() + 10 * 60_000)) {
+    r.code = newCode();
+    db.prepare('UPDATE trial_requests SET code = ?, code_until = ? WHERE id = ?').run(r.code, Date.now() + HOUR, r.id);
+  }
+  const code = `AP-${r.code}`;
+  const ig = igChannel();
+  const wa = waChannel();
+  return {
+    status: r.status, name: r.name, email: r.email, days: trialDays(), contact: contact(),
+    ig: r.ig || null, igVerified: !!r.ig_ok, phone: r.phone || null, phoneVerified: !!r.phone_ok,
+    ...(r.status === 'new' ? { code, igChat: ig && { user: ig, url: `https://ig.me/m/${ig}` }, waChat: wa && `https://wa.me/${wa}?text=${encodeURIComponent(`${code} (send this to confirm my number)`)}` } : {}),
+  };
+}
+
+// Opening the link proves the address. The page also calls this to see whether a code has arrived or the setup is done.
+trialSignup.post('/state', wrap((req) => {
+  const r = byToken(req);
+  if (!r.email_ok) {
+    db.prepare('UPDATE trial_requests SET email_ok = 1 WHERE id = ?').run(r.id);
+    r.email_ok = 1;
+  }
+  return view(r);
+}));
+
+const cleanIg = (v: unknown) => line(v, 200).replace(/^(https?:\/\/)?(www\.)?instagram\.com\//i, '').replace(/^@/, '').replace(/[/?#].*$/, '').toLowerCase();
+const igTaken = (ig: string, id: number) =>
+  !!db.prepare("SELECT 1 FROM trial_requests WHERE ig = ? AND id != ? AND status NOT IN ('new', 'declined')").get(ig, id)
+  || clients().some((c) => c.ig.toLowerCase().split(',').includes(ig));
+
+/** Instances that exist or are being made because of a trial; each one takes memory on the server. */
+function activeTrials(): number {
+  const names = new Set(clients().map((c) => c.name));
+  return (db.prepare("SELECT client, status FROM trial_requests WHERE status IN ('approved', 'ready', 'failed')").all() as { client: string; status: string }[])
+    .filter((x) => x.status !== 'ready' || names.has(x.client)).length;
+}
+
+trialSignup.post('/start', wrap((req) => {
+  const r = byToken(req);
+  if (r.status !== 'new') return view(r); // pressed twice
+  if (!r.email_ok) throw new Bad('Please open the link from your email first.');
+  const ig = r.ig_ok ? r.ig : cleanIg(req.body?.ig);
+  if (!IG_RE.test(ig) || /^\.|\.$|\.\./.test(ig)) throw new Bad('Please enter your Instagram username, for example sweetbakes.');
+  if (igTaken(ig, r.id)) throw new Bad(`@${ig} already has a trial or an account. For help, write to ${contact()}.`, 409);
+  let phone = r.phone;
+  if (!r.phone_ok) {
+    phone = line(req.body?.phone, 24);
+    const d = phone.replace(/\D/g, '');
+    if (phone && (!/^\+?[\d\s()-]+$/.test(phone) || d.length < 10 || d.length > 15 || (d.length === 10 && !/^[6-9]/.test(d)))) throw new Bad('Please check the phone number, or leave it empty.');
+  }
+  const auto = process.env.TRIAL_AUTO !== '0' && activeTrials() < num('TRIAL_MAX_ACTIVE', 5);
+  db.prepare('UPDATE trial_requests SET ig = ?, phone = ?, status = ?, client = ?, code = NULL, decided_at = ? WHERE id = ?')
+    .run(ig, phone, auto ? 'approved' : 'pending', auto ? suggestName(ig) : null, auto ? Date.now() : null, r.id);
+  log('info', `Trial ${auto ? 'started' : 'requested'} by @${ig}`);
   void notifyOwner(
-    `New trial request: @${r.ig}`,
-    `${r.name}${r.business ? ` (${r.business})` : ''} wants to try Autopilot.\n\nInstagram: @${r.ig}\nEmail: ${r.email}${r.phone ? `\nWhatsApp: ${r.phone}` : ''}\n\nApprove or decline:\n${config.baseUrl}/clients`,
-    { tag: 'trial', key: `trial-request-${id}` },
+    auto ? `New trial started: @${ig}` : `New trial request: @${ig}`,
+    `${r.name}${r.business ? ` (${r.business})` : ''} ${auto ? 'started a free trial.' : 'is waiting for your approval.'}\n\nInstagram: @${ig} (${r.ig_ok ? 'confirmed by DM' : 'typed, not confirmed'})\nEmail: ${r.email} (confirmed)${phone ? `\nWhatsApp: ${phone} (${r.phone_ok ? 'confirmed' : 'not confirmed'})` : ''}\n\n${config.baseUrl}/clients`,
+    { tag: 'trial', key: `trial-request-${r.id}` },
   );
-  res.json({ ok: true });
-});
+  return view(byId(r.id)!);
+}));
+
+/** One click into their own dashboard, without typing the password. */
+trialSignup.post('/open', wrap(async (req) => {
+  const r = byToken(req);
+  const c = ['ready', 'customer'].includes(r.status) ? clients().find((x) => x.name === r.client) : undefined;
+  if (!c) throw new Bad('Your trial is not ready yet.', 409);
+  try {
+    return { url: `${c.url}${(await clientLoginLink(c)).path}` };
+  } catch (e) {
+    log('warn', `Trial sign-in link for ${c.name}: ${redact((e as Error).message)}`);
+    throw new Bad(`We could not open it. Use the password from the email at ${c.url}`, 502);
+  }
+}));
+
+// ---------- codes that arrive as an Instagram DM or a WhatsApp message ----------
+function byCode(text: string): TrialRequest | undefined {
+  const m = /(?:^|\s)AP-?([A-HJ-NP-Z2-9]{6})(?=\s|$|[.!])/i.exec(text);
+  if (!m || managed()) return undefined;
+  return db.prepare("SELECT * FROM trial_requests WHERE code = ? AND code_until > ? AND status = 'new' AND email_ok = 1").get(m[1].toUpperCase(), Date.now()) as TrialRequest | undefined;
+}
+export const isTrialCode = (text: string) => !!byCode(text);
+/** Returns the reply to send, or null when the message is not a trial code. */
+export function confirmInstagram(text: string, username: string | null): string | null {
+  const r = byCode(text);
+  if (!r) return null;
+  if (!username || !IG_RE.test(username)) return 'We got your code but could not read your username. Please type it on the trial page.';
+  const ig = username.toLowerCase();
+  if (igTaken(ig, r.id)) return `@${ig} already has a trial or an account. For help, write to ${contact()}.`;
+  db.prepare('UPDATE trial_requests SET ig = ?, ig_ok = 1 WHERE id = ?').run(ig, r.id);
+  return `Thanks, @${ig} is confirmed. Go back to the trial page to finish.`;
+}
+export function confirmWhatsApp(text: string, waId: string): string | null {
+  const r = byCode(text);
+  if (!r || !/^\d{8,15}$/.test(waId)) return null;
+  db.prepare('UPDATE trial_requests SET phone = ?, phone_ok = 1 WHERE id = ?').run(`+${waId}`, r.id);
+  return 'Thanks, your number is confirmed. Go back to the trial page to finish.';
+}
 
 // ---------- owner ----------
 const list = () => ({
   open: trialsOpen(), days: trialDays(), apps: trialApps().split(','), mail: mailConfigured(),
   // When the server script last looked for approved requests; tells the page whether automatic setup is running.
   checkedAt: Number(getSetting('trial_checked_at')) || null,
-  requests: (db.prepare("SELECT * FROM trial_requests ORDER BY CASE status WHEN 'pending' THEN 0 WHEN 'failed' THEN 1 WHEN 'approved' THEN 2 ELSE 3 END, created_at DESC LIMIT 100").all() as TrialRequest[])
-    .map((r) => ({ ...r, suggested: r.client ?? (r.status === 'pending' ? suggestName(r.ig) : null) })),
+  maxActive: num('TRIAL_MAX_ACTIVE', 5), auto: process.env.TRIAL_AUTO !== '0', active: activeTrials(),
+  unfinished: (db.prepare("SELECT COUNT(*) AS n FROM trial_requests WHERE status = 'new'").get() as { n: number }).n,
+  requests: (db.prepare("SELECT * FROM trial_requests WHERE status != 'new' ORDER BY CASE status WHEN 'pending' THEN 0 WHEN 'failed' THEN 1 WHEN 'approved' THEN 2 ELSE 3 END, created_at DESC LIMIT 100").all() as TrialRequest[])
+    .map(({ token_hash: _t, code: _c, ...r }) => ({ ...r, suggested: r.client ?? (r.status === 'pending' ? suggestName(r.ig) : null) })),
 });
 
 export const trialsRouter = express.Router();
@@ -136,7 +327,7 @@ trialsRouter.post('/:id/decline', (req, res) => {
   res.json(list());
 });
 trialsRouter.delete('/:id', (req, res) => {
-  const done = db.prepare("DELETE FROM trial_requests WHERE id = ? AND status IN ('declined', 'ready')").run(Number(req.params.id));
+  const done = db.prepare("DELETE FROM trial_requests WHERE id = ? AND status IN ('declined', 'ready', 'customer')").run(Number(req.params.id));
   if (!done.changes) return void res.status(409).json({ error: 'Only finished requests can be removed from the list' });
   res.json(list());
 });
@@ -178,6 +369,8 @@ export async function checkTrials(): Promise<void> {
   for (const c of clients()) {
     const s = await clientStatus(c).catch(() => null);
     const t = s?.trial;
+    // Made permanent: a customer now, so it no longer takes one of the trial places.
+    if (s && !t) db.prepare("UPDATE trial_requests SET status = 'customer' WHERE client = ? AND status = 'ready'").run(c.name);
     if (!t?.endsAt) continue;
     const kind = t.ended ? 'ended' : t.endsAt - Date.now() <= remind ? 'soon' : null;
     const key = `trial_alert_${c.name}`;

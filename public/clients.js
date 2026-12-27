@@ -41,10 +41,11 @@
   }
 
   // ---------- trial requests ----------
-  const STATUS = { pending: ['warn', 'New'], approved: ['', 'Setting up'], ready: ['ok', 'Ready'], failed: ['bad', 'Setup failed'], declined: ['', 'Declined'] };
+  const STATUS = { pending: ['warn', 'New'], approved: ['', 'Setting up'], ready: ['ok', 'Ready'], customer: ['ok', 'Customer'], failed: ['bad', 'Setup failed'], declined: ['', 'Declined'] };
+  const tick = (ok) => (ok ? ' <span title="Confirmed" style="color:var(--ok)">✓</span>' : ' <span title="Not confirmed">(not confirmed)</span>');
   function requestRow(r) {
     const [cls, label] = STATUS[r.status] || ['', r.status];
-    const info = [`<a href="https://www.instagram.com/${encodeURIComponent(r.ig)}/" target="_blank" rel="noopener">@${esc(r.ig)}</a>`, esc(r.email), esc(r.phone), day(r.created_at)].filter(Boolean).join(' · ');
+    const info = [`<a href="https://www.instagram.com/${encodeURIComponent(r.ig)}/" target="_blank" rel="noopener">@${esc(r.ig)}</a>${tick(r.ig_ok)}`, `${esc(r.email)}${tick(r.email_ok)}`, r.phone ? `${esc(r.phone)}${tick(r.phone_ok)}` : '', day(r.created_at)].filter(Boolean).join(' · ');
     const extra = r.status === 'failed' ? esc(r.error)
       : r.status === 'ready' ? (r.mailed ? 'Login details emailed' : `Email not sent. Password: <code>scripts/client.sh password ${esc(r.client)}</code>`) : '';
     const acts = r.status === 'pending' ? `<label>Address <input name="name" value="${esc(r.suggested)}" maxlength="31" spellcheck="false" aria-label="Subdomain for ${esc(r.name)}"></label><button class="btn primary" type="button" data-act="approve">Approve</button><button class="btn" type="button" data-act="decline">Decline</button>`
@@ -58,9 +59,9 @@
     box.hidden = !d.open && !d.requests.length;
     const waiting = d.requests.some((r) => r.status === 'approved');
     const auto = d.checkedAt && Date.now() - d.checkedAt < 5 * 60_000;
-    box.innerHTML = `<div class="panel-head"><h2>Free trial requests</h2><span class="muted small">${d.open ? `${d.days} days · <a href="/trial" target="_blank" style="color:var(--accent-2)">open the form</a>` : 'The form is closed'}</span></div>
+    box.innerHTML = `<div class="panel-head"><h2>Free trial requests</h2><span class="muted small">${d.open ? `${d.days} days · ${d.auto ? `${d.active} of ${d.maxActive} places used` : 'you approve each one'}${d.unfinished ? ` · ${d.unfinished} not finished signing up` : ''} · <a href="/trial" target="_blank" style="color:var(--accent-2)">open the form</a>` : 'The form is closed'}</span></div>
       ${waiting && !auto ? '<p class="hint" style="margin:0 0 12px">Approved trials are waiting. On the server run <code>scripts/client.sh trials</code>, or once <code>scripts/client.sh trials --install</code> to make it automatic.</p>' : ''}
-      ${d.requests.length ? d.requests.map(requestRow).join('') : '<p class="muted" style="margin:0">No requests yet. Share the form link and they appear here.</p>'}`;
+      ${d.requests.length ? d.requests.map(requestRow).join('') : '<p class="muted" style="margin:0">No trials yet. Share the form link and they appear here.</p>'}`;
     clearTimeout(poll);
     // While one is being set up, keep looking, unless you are typing a name.
     if (waiting) poll = setTimeout(() => { if (box.contains(document.activeElement)) return showTrials(d); loadTrials().then((n) => { if (!n.requests.some((r) => r.status === 'approved')) load(); }).catch(() => {}); }, 10_000);

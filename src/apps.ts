@@ -6,6 +6,7 @@
 import crypto from 'node:crypto';
 import express from 'express';
 import { db, getSetting, log, setSetting } from './db.js';
+import { makeToken } from './auth.js';
 import { changeTrial, trialContact, trialEnded, trialView } from './trial.js';
 
 export const APPS = ['dm', 'scheduler', 'linkedin', 'whatsapp', 'facebook', 'reddit'] as const;
@@ -95,6 +96,10 @@ export function controlRouter(status: () => Record<string, unknown>) {
       setSetting('apps_upsell', JSON.stringify({ message: String(b.upsell.message ?? '').slice(0, 500), contact: String(b.upsell.contact ?? '').slice(0, 200) }));
     }
     res.json(ownerView());
+  });
+  r.post('/login-link', (_req, res) => {
+    if (!getSetting('trial_ends_at')) return void res.status(409).json({ error: 'Only for instances that began as a trial' });
+    res.json({ path: `/auth/trial?t=${encodeURIComponent(makeToken('trial-login', 5 * 60_000))}` });
   });
   r.put('/trial', (req, res) => {
     const error = changeTrial(req.body ?? {});
