@@ -122,3 +122,4 @@ details.trial-step { display: block; }
 #login-team form, #login-team-form { display: flex; gap: 8px; margin-top: 10px; }
 #login-team input { flex: 1; min-width: 0; height: 38px; border-radius: 10px; border: 1px solid var(--line-2); background: var(--bg); color: var(--text); padding: 0 10px; font: 14px var(--font); }
 #login-team summary { cursor: pointer; }
+.tm-tg { margin-bottom: 18px; } .tm-tg p { margin: 0 0 12px; max-width: 760px; }

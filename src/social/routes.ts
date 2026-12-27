@@ -15,7 +15,8 @@ import { account, accountsOf, PLATFORM_NAMES, SocialError, type Platform, type S
 
 const PAGE = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', '..', 'public', 'social', 'index.html');
 
-class BadRequest extends Error {}
+export class SocialUserError extends Error {}
+const BadRequest = SocialUserError;
 const bad = (msg: string): never => {
   throw new BadRequest(msg);
 };
@@ -108,6 +109,12 @@ function removeMedia(json: string): void {
   }
 }
 
+export function createSocialPost(platform: Platform, b: any, st: { status: string; created_by: number | null }): number {
+  const p = input(platform, b);
+  return Number(db.prepare(`INSERT INTO social_posts (platform, account_id, subreddit, type, title, text, link, media, flair_id, flair_text, nsfw, scheduled_at, next_attempt_at, created_at, status, created_by)
+    VALUES (@platform, @account_id, @subreddit, @type, @title, @text, @link, @media, @flair_id, @flair_text, @nsfw, @scheduled_at, @scheduled_at, @now, @status, @created_by)`).run({ ...p, ...st, now: Date.now() }).lastInsertRowid);
+}
+
 export function createSocialApp(platform: Platform): express.Router {
   const r = express.Router();
   const name = PLATFORM_NAMES[platform];
@@ -197,11 +204,9 @@ export function createSocialApp(platform: Platform): express.Router {
     return (db.prepare(`${SELECT} WHERE p.platform = ? AND CASE WHEN p.status = 'published' THEN p.published_at ELSE p.scheduled_at END BETWEEN ? AND ? ORDER BY p.scheduled_at`).all(platform, from, to - 1) as any[]).map(view);
   }));
   api.post('/posts', h((req) => {
-    const p = input(platform, req.body ?? {});
-    const info = db.prepare(`INSERT INTO social_posts (platform, account_id, subreddit, type, title, text, link, media, flair_id, flair_text, nsfw, scheduled_at, next_attempt_at, created_at, status, created_by)
-      VALUES (@platform, @account_id, @subreddit, @type, @title, @text, @link, @media, @flair_id, @flair_text, @nsfw, @scheduled_at, @scheduled_at, @now, @status, @created_by)`).run({ ...p, ...postStamp(req, platform), now: Date.now() });
-    tellReview(req, platform, Number(info.lastInsertRowid), p.title || p.text || p.link);
-    return { id: Number(info.lastInsertRowid) };
+    const id = createSocialPost(platform, req.body ?? {}, postStamp(req, platform));
+    tellReview(req, platform, id, String(req.body?.title || req.body?.text || req.body?.link || ''));
+    return { id };
   }));
   const EDITABLE = "status IN ('scheduled','failed','ready','review')";
   api.put('/posts/:id', h((req) => {
