@@ -63,6 +63,12 @@ export function isLoggedIn(req: Request): boolean {
   const s = session(req);
   return !!s && (s.member_id === null || (req as any).teamAllowed === true);
 }
+// Whether signing in proved that the address is theirs (Google, or a link only they were emailed).
+if (!(db.prepare('PRAGMA table_info(sessions)').all() as { name: string }[]).some((c) => c.name === 'verified')) db.exec('ALTER TABLE sessions ADD COLUMN verified INTEGER NOT NULL DEFAULT 0');
+export function sessionVerified(req: Request): boolean {
+  if (!session(req)) return false;
+  return !!(db.prepare('SELECT verified FROM sessions WHERE nonce = ?').get(sessionNonce(readCookie(req, cookieName()))) as { verified: number } | undefined)?.verified;
+}
 export const sessionMemberId = (req: Request): number | null => session(req)?.member_id ?? null;
 
 export interface SessionUser { method: 'password' | 'google' | 'link'; email: string | null; name: string | null; picture: string | null }
@@ -134,13 +140,13 @@ export function login(req: Request, res: Response): void {
 const cleanIp = (req: Request) => (req.ip ?? 'unknown').replace(/[^\w.:%-]/g, '');
 
 /** Signs the browser in (sets the session cookie) and emails the owner a sign-in alert when email is set up. */
-export function startSession(req: Request, res: Response, who: { method: 'password' | 'google' | 'link'; email?: string; name?: string; picture?: string | null; member?: number }): void {
+export function startSession(req: Request, res: Response, who: { method: 'password' | 'google' | 'link'; email?: string; name?: string; picture?: string | null; member?: number; verified?: boolean }): void {
   const now = Date.now();
   const secure = isHttps() ? '; Secure' : '';
   const ttl = SESSION_DAYS * 86400_000;
   const token = makeToken('session', ttl);
-  db.prepare('INSERT INTO sessions (nonce, expires_at, pw_fp, email, name, picture, member_id) VALUES (?, ?, ?, ?, ?, ?, ?)').run(
-    token.split('.')[2], now + ttl, passwordFingerprint(), who.email ?? null, who.name ? who.name.slice(0, 120) : null, safePicture(who.picture), who.member ?? null,
+  db.prepare('INSERT INTO sessions (nonce, expires_at, pw_fp, email, name, picture, member_id, verified) VALUES (?, ?, ?, ?, ?, ?, ?, ?)').run(
+    token.split('.')[2], now + ttl, passwordFingerprint(), who.email ?? null, who.name ? who.name.slice(0, 120) : null, safePicture(who.picture), who.member ?? null, who.method === 'google' || who.verified ? 1 : 0,
   );
   const cookie = `${cookieName()}=${token}; Path=/; HttpOnly; SameSite=Strict; Max-Age=${SESSION_DAYS * 86400}${secure}`;
   const prev = res.getHeader?.('Set-Cookie');

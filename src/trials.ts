@@ -15,6 +15,7 @@ import { config, googleConfigured } from './config.js';
 import { db, getSetting, log, redact, setSetting } from './db.js';
 import { emailKey, emailProblem } from './emailcheck.js';
 import { mailConfigured, notifyOwner, sendMail } from './mail.js';
+import { syncTeams } from './workspaces.js';
 
 db.exec(`
 CREATE TABLE IF NOT EXISTS trial_requests (
@@ -225,7 +226,7 @@ const COOKIE = 'trial_session';
 const cookieOf = (req: express.Request) => new RegExp(`(?:^|;\\s*)${COOKIE}=([\\w-]{43})(?:;|$)`).exec(req.headers.cookie ?? '')?.[1];
 const setCookie = (res: express.Response, value: string, maxAge: number) =>
   void res.append('Set-Cookie', `${COOKIE}=${value}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${maxAge}${config.baseUrl.startsWith('https://') ? '; Secure' : ''}`);
-function registered(req: express.Request): TrialRequest | undefined {
+export function registered(req: express.Request): TrialRequest | undefined {
   const c = cookieOf(req);
   if (!c || !trialsOpen()) return undefined;
   return db.prepare("SELECT r.* FROM trial_sessions s JOIN trial_requests r ON r.id = s.request_id WHERE s.hash = ? AND s.until > ? AND r.status != 'declined'").get(sha(c), Date.now()) as TrialRequest | undefined;
@@ -421,6 +422,7 @@ export async function markReady(id: number, url: string, password: string): Prom
     }
   }
   db.prepare("UPDATE trial_requests SET status = 'ready', mailed = ?, error = NULL WHERE id = ?").run(mailed ? 1 : 0, id);
+  await syncTeams(r.client ?? undefined);
   await notifyOwner(`Trial ready: ${r.client}`, `${url} is running for @${r.ig}.\n\n${mailed ? `The login details were emailed to ${r.email}.` : `The login details could NOT be emailed. Get the password on the server with: scripts/client.sh password ${r.client}\nThen send it to ${r.email}.`}\n\nNext: connect their Instagram account.`, { tag: 'trial', key: `trial-owner-ready-${id}` });
   return true;
 }
@@ -458,6 +460,7 @@ export async function markDeleted(name: string): Promise<void> {
 
 // ---------- alerts to the owner ----------
 export async function checkTrials(): Promise<void> {
+  await syncTeams();
   const remind = Number(process.env.TRIAL_REMIND_DAYS ?? 2) * 86400_000;
   for (const c of clients()) {
     const s = await clientStatus(c).catch(() => null);

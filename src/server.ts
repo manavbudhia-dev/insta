@@ -28,6 +28,7 @@ import { startSocial, stopSocial } from './social/scheduler.js';
 import { PLATFORMS } from './social/store.js';
 import { hasTeam, memberApps, teamGate, teamMember, teamPublic, teamRouter, tellReview, waitingCount } from './team.js';
 import { accountRouter } from './account.js';
+import { workspaceDoor, workspacesRouter } from './workspaces.js';
 import { theme, themedPages } from './theme.js';
 import { initTrial, startTrialMails } from './trial.js';
 import { isRegistered, startTrialAlerts, trialSignup, trialsOpen, trialsRouter } from './trials.js';
@@ -175,6 +176,8 @@ app.get('/api/session', (req, res) => {
   res.json({ loggedIn: !!user, google: googleConfigured(), password: passwordLoginEnabled(), ...(trialsOpen() ? { trial: true } : {}), ...(hasTeam() ? { team: true } : {}), ...(user ? { user } : {}) });
 });
 app.use('/auth/google', googleRouter);
+app.get('/auth/workspace', workspaceDoor);
+app.use('/api/workspaces', workspacesRouter);
 // One-time sign-in link for someone on trial; the main instance asks for it over the control API.
 app.get('/auth/trial', (req, res) => {
   const t = String(req.query.t ?? '');

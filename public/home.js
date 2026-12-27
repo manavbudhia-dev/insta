@@ -17,6 +17,7 @@
     reddit: '<path d="M21 11.5a8.5 8.5 0 0 1-12.6 7.4L3 21l2.1-5.4A8.5 8.5 0 1 1 21 11.5z"/><path d="M12.5 15.5v-7m-3 3 3-3 3 3"/>',
     arrow: '<path d="M5 12h14m-7-7 7 7-7 7"/>',
     user: '<circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/>', users: '<circle cx="9" cy="8" r="4"/><path d="M2 21a7 7 0 0 1 14 0M16 4.3a4 4 0 0 1 0 7.4M18.5 14.6A7 7 0 0 1 22 21"/>', grid: '<rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/>', logout: '<path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4M16 17l5-5-5-5M21 12H9"/>',
+    swap: '<path d="M7 4 3 8l4 4M3 8h14M17 12l4 4-4 4M21 16H7"/>',
     refresh: '<path d="M21 12a9 9 0 0 1-15.5 6.2L3 16m0 5v-5h5M3 12a9 9 0 0 1 15.5-6.2L21 8m0-5v5h-5"/>',
     check: '<path d="M20 6 9 17l-5-5"/>', x: '<path d="M18 6 6 18M6 6l12 12"/>', right: '<path d="m9 18 6-6-6-6"/>', plus: '<path d="M5 12h14M12 5v14"/>',
     image: '<rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="9" cy="9" r="2"/><path d="m21 15-3-3-9 9"/>',
@@ -424,7 +425,7 @@
   const feature = (a) => `
     <section class="ov-card ov-feature ${a.id}">
       <div class="ov-fhead">${mark(a.mark)}<div class="ov-ftext"><h2>${esc(a.name)} ${pill(a.state)}</h2><p>${esc(a.sub)}</p></div><a class="ov-link" href="${a.href}">Open app${OUT}</a></div>
-      <div class="ov-stats">${a.stats.map(stat).join('')}</div>
+      ${a.stats.length ? `<div class="ov-stats">${a.stats.map(stat).join('')}</div>` : ''}
       <div class="ov-banner">${ART[a.id]}<div><h3>${esc(a.tip[0])}</h3><p>${esc(a.tip[1])}</p></div><a class="ov-btn solid" href="${a.tip[3]}">${a.tip[4] ? ic(a.tip[4]) : ''}${esc(a.tip[2])}</a></div>
     </section>`;
   const schedCard = (a) => `
@@ -505,8 +506,23 @@
     $('#me').title = u?.email || 'Account';
   }
   let shellName = ''; // the connected Instagram username, when the login itself has no name
+  // One person can have their own account and be on a team: both are in the menu.
+  let places = { list: [], signIn: null };
+  async function openOther() {
+    try { location.assign((await api('/workspaces/open', { method: 'POST', body: {} })).url); } catch (e) { toast(e.message, true); }
+  }
+  function pickAccount() {
+    history.replaceState(null, '', '/');
+    if (places.list.length < 2) return;
+    const box = $('#accounts');
+    $('#accounts-list').innerHTML = places.list.map((p, i) => `<button type="button" data-i="${i}"><span class="ov-av">${esc(p.name.replace('@', '').charAt(0).toUpperCase())}</span><span><b>${esc(p.name)}</b><small>${esc(p.role)}</small></span>${ic('right')}</button>`).join('');
+    box.querySelectorAll('button').forEach((b) => (b.onclick = () => { if (places.list[b.dataset.i].current) box.close(); else openOther(); }));
+    if (!box.open) box.showModal();
+  }
   $('#me').onclick = (e) => popover(e.currentTarget, [
     ...(person?.email || person?.name ? [{ cap: person.email || person.name }] : []),
+    ...places.list.map((p) => ({ label: `${p.name} · ${p.role}`, icon: p.current ? 'check' : 'swap', onClick: p.current ? () => {} : openOther })),
+    ...(places.signIn ? [{ label: 'Open my own account', icon: 'swap', onClick: () => location.assign(places.signIn) }] : []),
     ...(appsInfo.team ? [{ label: appsInfo.waiting ? `Team (${appsInfo.waiting} to approve)` : 'Team', icon: 'users', onClick: () => location.assign('/team') }] : []),
     ...(appsInfo.clients ? [{ label: 'Clients', icon: 'grid', onClick: () => location.assign('/clients') }] : []),
     ...(appsInfo.member?.telegram ? [{ label: 'Connect Telegram', icon: 'chat', onClick: async () => { try { location.assign((await api('/telegram/link', { method: 'POST', body: {} })).link); } catch (e) { toast(e.message, true); } } }] : []),
@@ -594,6 +610,7 @@
     document.querySelectorAll('[data-nav]').forEach((a) => (a.dataset.nav === v ? a.setAttribute('aria-current', 'page') : a.removeAttribute('aria-current')));
     if (v === 'reports') window.Report.show($('#ov-reports'), api);
     if (v === 'account') showAccount().catch((e) => { $('#ov-account').innerHTML = `<p>${esc(e.message)}</p>`; });
+    if (name === 'accounts') pickAccount();
     if (name === 'guide') { history.replaceState(null, '', '/'); openGuide(); }
     if (name === 'reminders' && v === 'tools') $('#reminders').scrollIntoView(); else scrollTo(0, 0);
     return v;
@@ -654,11 +671,13 @@
 
     const waRules = wa?.rulesOn || 0;
     const may = (k) => !appsInfo.member || appsInfo.member.perms[k];
+    // A team member sees only the numbers they have access to.
+    const seen = (list) => (appsInfo.member ? list.filter(([v]) => v != null) : list);
     const apps = [
       {
         id: 'dm', mark: 'instagram', name: 'Instagram DM Automation', href: '/dm/', sub: acct || off || 'No account connected', desc: 'Automate replies to DMs and comments.',
         state: !igConnected ? ['warn', 'Not connected'] : shell.automationEnabled ? ['ok', 'Active'] : ['warn', 'Paused'],
-        stats: [[ov?.received?.value, 'DMs (7 days)'], [shell?.badge, 'Awaiting reply'], [ov ? rulesOn : null, 'Active rules']],
+        stats: seen([[ov?.received?.value, 'DMs (7 days)'], [may('inbox') ? shell?.badge : null, 'Awaiting reply'], [ov ? rulesOn : null, 'Active rules']]),
         tip: !igConnected && !appsInfo.member ? ['Connect your Instagram', 'Link your account to start replying automatically.', 'Connect', '/dm/#overview']
           : !may('automations') ? ['Your Instagram inbox', 'Read messages and see how replies are doing.', 'Open', '/dm/']
           : igConnected && !shell.automationEnabled ? ['Automations are paused', 'Nobody gets automatic replies until you resume.', 'Resume', '/dm/#settings']
@@ -874,6 +893,7 @@
       await new Promise((res) => { const s = document.createElement('script'); s.src = '/calendar.js'; s.onload = s.onerror = res; document.body.appendChild(s); });
     }
     showMe(s.user);
+    places = (await safe(get('/api/workspaces'))) || places;
     const view = showView();
     await Promise.all([render(), view === 'calendar' ? loadCalendar() : null, on('linkedin') && !appsInfo.member ? renderStudio() : null, loadLf()]);
   }

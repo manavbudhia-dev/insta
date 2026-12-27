@@ -285,3 +285,9 @@
 .rp-table { margin-top: 12px; font-size: 13px; } .rp-table summary { color: var(--o-sub); cursor: pointer; } .rp-table table { width: 100%; margin-top: 8px; border-collapse: collapse; } .rp-table th, .rp-table td { padding: 5px 0; border-top: 1px solid var(--o-line); text-align: left; } .rp-table th:last-child, .rp-table td:last-child { text-align: right; font-variant-numeric: tabular-nums; }
 @media (max-width: 820px) { .rp-two { grid-template-columns: minmax(0, 1fr); } }
 @media (max-width: 480px) { .rp-tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; } .rp-tile { padding: 12px; } .rp-tile b { font-size: 21px; } .rp-range button { height: 38px; } }
+
+/* ---------- choosing between accounts ---------- */
+.ac-pick { width: min(400px, calc(100vw - 32px)); height: fit-content; max-height: calc(100dvh - 32px); margin: auto; padding: 22px; border: 1px solid var(--o-line); border-radius: 16px; }
+.ac-pick h2 { font-size: 18px; letter-spacing: -.02em; } .ac-pick p { margin-top: 4px; color: var(--o-sub); } .ac-pick > div { display: grid; gap: 10px; margin-top: 16px; }
+.ac-pick button { display: flex; align-items: center; gap: 12px; padding: 12px; border: 1px solid var(--o-line); border-radius: 12px; background: none; color: var(--o-text); font: inherit; text-align: left; cursor: pointer; } .ac-pick button:hover { border-color: var(--o-accent); }
+.ac-pick button > span:nth-child(2) { flex: 1; min-width: 0; } .ac-pick b { display: block; overflow-wrap: anywhere; } .ac-pick small { color: var(--o-sub); font-size: 13px; }

@@ -21,6 +21,8 @@ window.GUIDE = [
     steps: ['Under Tools, Reminders, connect your Telegram bot.', 'On the Team page, switch on Post from Telegram.', 'Send the bot a photo with the caption and, on its own line, the time: kal 6 pm.', 'The bot answers with the scheduled time and a button to cancel.'] },
   { title: 'Add a team member', who: 'owner', href: '/team', go: 'Open Team',
     steps: ['Open Team from the account menu and press Add team member.', 'Choose what they may do on each app.', 'They get a sign-in link by email.', 'Posts that need your approval wait on the Team page.'] },
+  { title: 'Switch between your own account and a team', who: 'client',
+    steps: ['If you are also on someone’s team with the same email, open the menu at the top right.', 'Both accounts are listed there. Press the other one to open it, no second sign-in needed.'] },
   { title: 'Write a post for approval', who: 'member', 
     steps: ['Press Create post on an app you have access to.', 'Write it, pick a time and send it.', 'If your posts need approval, the owner checks it first. You get an email when it is approved or needs a change.'] },
   { title: 'Trial, plans and more apps', who: 'client', href: '/#billing', go: 'Open Billing',
