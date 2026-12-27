@@ -340,6 +340,7 @@
     g.hidden = !google;
     g.href = '/auth/google' + (next ? '?next=' + encodeURIComponent(next) : '');
     $('#pw-login').hidden = !password;
+    $('#login-trial').hidden = !s?.trial;
     $('#login-form').password.required = password;
     $('#login-or').hidden = !(google && password);
     const q = new URLSearchParams(location.search);

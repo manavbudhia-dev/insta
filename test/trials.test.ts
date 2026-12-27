@@ -17,7 +17,7 @@ const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'ia-trial-'));
 const mainDir = path.join(tmp, 'main');
 const clientDir = path.join(tmp, 'client');
 const clientsFile = path.join(tmp, 'clients.json');
-fs.writeFileSync(clientsFile, JSON.stringify([{ name: 'oldbakery', url: 'https://oldbakery.zealcoder.in', internal: CLIENT, ig: 'oldbakery', secret: SECRET }]));
+fs.writeFileSync(clientsFile, JSON.stringify([{ name: 'oldbakery', url: CLIENT, internal: CLIENT, ig: 'oldbakery', secret: SECRET }]));
 
 const mails: any[] = [];
 const resend = http.createServer((req, res) => {
@@ -26,7 +26,7 @@ const resend = http.createServer((req, res) => {
   req.on('end', () => { mails.push(JSON.parse(b)); res.setHeader('Content-Type', 'application/json'); res.end('{"id":"m1"}'); });
 });
 const env = (url: string, extra: Record<string, string>) => ({
-  ...process.env, PORT: new URL(url).port, BASE_URL: url, ADMIN_PASSWORD: 'correct-horse-battery', SESSION_SECRET: 's'.repeat(32), META_APP_SECRET: 'x'.repeat(20),
+  ...process.env, META_APP_ID: '1', META_CONFIG_ID: '2', PORT: new URL(url).port, BASE_URL: url, ADMIN_PASSWORD: 'correct-horse-battery', SESSION_SECRET: 's'.repeat(32), META_APP_SECRET: 'x'.repeat(20),
   GRAPH_BASE: 'http://127.0.0.1:1', RESEND_API_KEY: 're_test', MAIL_FROM: 'Autopilot <a@zealcoder.in>', RESEND_BASE: 'http://127.0.0.1:34853', SIGNIN_ALERTS: 'false', TRIAL_TICK_MS: '200', ...extra,
 });
 const mainEnv = env(MAIN, { DATA_DIR: mainDir, CLIENTS_FILE: clientsFile, ALERT_EMAIL: 'owner@zealcoder.in', TRIAL_MAX_ACTIVE: '3', EMAIL_DNS_CHECK: '0' });
@@ -68,7 +68,7 @@ before(async () => {
 });
 after(() => { for (const p of procs) p.kill(); resend.close(); fs.rmSync(tmp, { recursive: true, force: true }); });
 
-const linkFor = (email: string) => /\/trial\/setup#([\w-]{43})/.exec(mails.filter((m) => m.to[0] === email).at(-1)?.text ?? '')?.[1] ?? '';
+const linkFor = (email: string) => /\/trial\/setup#([\w-]{43})/.exec(mails.filter((m) => m.to[0] === email && m.text.includes('/trial/setup#')).at(-1)?.text ?? '')?.[1] ?? '';
 const step = (p: string, token: string, body: any = {}) => call(MAIN, '', 'POST', `/api/trial${p}`, { token, ...body });
 const mdb = <T>(fn: (d: Database.Database) => T): T => { const d = new Database(path.join(mainDir, 'app.db')); try { return fn(d); } finally { d.close(); } };
 const sign = (raw: string) => 'sha256=' + crypto.createHmac('sha256', 'x'.repeat(20)).update(raw).digest('hex');
@@ -90,7 +90,10 @@ test('email check: format, typos, throwaway inboxes, domains without email', asy
 
 test('step 1: only a link is emailed, nothing starts, limits hold', async () => {
   assert.deepEqual((await call(MAIN, '', 'GET', '/api/trial')).json, { open: true, days: 14, contact: 'hello@zealcoder.in' });
-  for (const p of ['/trial', '/trial/setup']) assert.equal((await fetch(MAIN + p)).status, 200);
+  for (const p of ['/register', '/trial/setup']) assert.equal((await fetch(MAIN + p)).status, 200);
+  assert.equal((await call(MAIN, '', 'GET', '/trial')).res.headers.get('location'), '/register', 'closed until registered');
+  assert.equal((await fetch(MAIN + '/trial.html')).status, 404);
+  assert.equal((await call(MAIN, '', 'POST', '/api/trial/state', {})).status, 401);
   assert.equal((await call(CLIENT, '', 'POST', '/api/trial', { name: 'a', email: 'a@gmail.com' })).status, 404, 'not on client instances');
   const ok = { name: 'Meera', business: 'Sweet Bakes', email: 'Meera.Shah@Gmail.com' };
   for (const name of ['', { a: 1 }, 'Win at http://x.io', 'visit evil.com now']) assert.equal((await signup({ ...ok, name }, '2.0.0.1')).status, 400, String(name));
@@ -171,6 +174,30 @@ test('the server creates it; a failure can be retried; one click opens the dashb
   assert.deepEqual([l.requests[0].status, l.requests[0].ig_ok, l.requests[0].token_hash, l.active], ['ready', 1, undefined, 1]);
 });
 
+test('after registering, /trial opens in that browser; sign in and out', async () => {
+  const token = linkFor('meera.shah@gmail.com');
+  const cookie = (await step('/state', token)).res.headers.get('set-cookie')!.split(';')[0];
+  assert.match(cookie, /^trial_session=[\w-]{43}$/);
+  assert.equal((await call(MAIN, cookie, 'GET', '/trial')).status, 200);
+  assert.equal((await call(MAIN, cookie, 'GET', '/register')).res.headers.get('location'), '/trial');
+  const s = await call(MAIN, cookie, 'POST', '/api/trial/state', {});
+  assert.deepEqual([s.json.status, s.json.email, s.res.headers.get('set-cookie')], ['ready', 'meera.shah@gmail.com', null]);
+  assert.match((await call(MAIN, cookie, 'POST', '/api/trial/open', {})).json.url, /\/auth\/trial\?t=/);
+  assert.equal((await call(MAIN, cookie, 'GET', '/api/session')).json.loggedIn, false, 'not a dashboard login');
+  assert.equal((await call(MAIN, cookie, 'GET', '/api/trials')).status, 401);
+  // Sign in from another device: a link by email, and the same answer for an unknown address.
+  mdb((d) => d.prepare('UPDATE trial_requests SET mails = 0, mailed_at = 0').run());
+  const n = mails.length;
+  const ask = (email: string) => call(MAIN, '', 'POST', '/api/trial/signin', { email }, { 'X-Forwarded-For': '5.0.0.1' });
+  assert.deepEqual((await ask('nobody@gmail.com')).json, { ok: true });
+  assert.equal(mails.length, n);
+  assert.deepEqual((await ask('meerashah@gmail.com')).json, { ok: true });
+  assert.equal(mails.at(-1).subject, 'Your link to Autopilot');
+  assert.equal((await step('/state', linkFor('meera.shah@gmail.com'))).json.status, 'ready');
+  await call(MAIN, cookie, 'POST', '/api/trial/signout', {});
+  assert.equal((await call(MAIN, cookie, 'GET', '/trial')).res.headers.get('location'), '/register');
+});
+
 test('typed usernames, and approval by the owner once the places are taken', async () => {
   mdb((d) => d.prepare("INSERT INTO trial_requests (name, email, email_key, ig, status, client, created_at) VALUES ('a', 'a@x.co', 'a@x.co', 'a1', 'approved', 'a1', 1), ('b', 'b@x.co', 'b@x.co', 'b1', 'failed', 'b1', 1)").run());
   assert.equal((await signup({ name: 'Ravi', email: 'ravi.k@gmail.com' }, '4.0.0.1')).status, 200);
@@ -200,6 +227,24 @@ test('a trial instance starts with 14 days and only the trial tools', async () =
   assert.equal(a.upsell.contact, 'hello@zealcoder.in');
   assert.equal((await call(CLIENT, cc, 'PUT', '/internal/trial', { permanent: true })).status, 404, 'the client cannot change it');
   assert.equal((await call(MAIN, mc, 'GET', '/api/apps')).json.trial, null);
+});
+
+test('Instagram login on a client goes through the main instance and stays in one browser', async () => {
+  const start = await call(CLIENT, cc, 'GET', '/auth/instagram');
+  const to = new URL(start.res.headers.get('location')!);
+  assert.equal(to.searchParams.get('redirect_uri'), `${MAIN}/auth/instagram/callback`, 'the one address registered with Meta');
+  const state = to.searchParams.get('state')!;
+  const cookie = start.res.headers.get('set-cookie')!.split(';')[0];
+  assert.match(state, /^127\.0\.0\.1:34852~oauth\./);
+  const back = await call(MAIN, '', 'GET', `/auth/instagram/callback?code=C%2F1&state=${encodeURIComponent(state)}`);
+  const on = back.res.headers.get('location')!;
+  assert.equal(on, `${CLIENT}/auth/instagram/callback?code=C%2F1&state=${encodeURIComponent(state)}`);
+  const p = on.slice(CLIENT.length);
+  const where = async (c: string) => decodeURIComponent((await call(CLIENT, c, 'GET', p)).res.headers.get('location')!);
+  assert.match(await where(''), /expired/, 'another browser');
+  assert.doesNotMatch(await where(cookie), /expired/);
+  const evil = await call(MAIN, '', 'GET', '/auth/instagram/callback?code=1&state=evil.example~x');
+  assert.match(evil.res.headers.get('location')!, /^\/dm\/\?error=/, 'never to an unknown host');
 });
 
 test('reminder, end, extend and permanent', async () => {

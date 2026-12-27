@@ -59,7 +59,7 @@
     box.hidden = !d.open && !d.requests.length;
     const waiting = d.requests.some((r) => r.status === 'approved');
     const auto = d.checkedAt && Date.now() - d.checkedAt < 5 * 60_000;
-    box.innerHTML = `<div class="panel-head"><h2>Free trial requests</h2><span class="muted small">${d.open ? `${d.days} days · ${d.auto ? `${d.active} of ${d.maxActive} places used` : 'you approve each one'}${d.unfinished ? ` · ${d.unfinished} not finished signing up` : ''} · <a href="/trial" target="_blank" style="color:var(--accent-2)">open the form</a>` : 'The form is closed'}</span></div>
+    box.innerHTML = `<div class="panel-head"><h2>Free trial requests</h2><span class="muted small">${d.open ? `${d.days} days · ${d.auto ? `${d.active} of ${d.maxActive} places used` : 'you approve each one'}${d.unfinished ? ` · ${d.unfinished} not finished signing up` : ''} · <a href="/register" target="_blank" style="color:var(--accent-2)">open the form</a>` : 'The form is closed'}</span></div>
       ${waiting && !auto ? '<p class="hint" style="margin:0 0 12px">Approved trials are waiting. On the server run <code>scripts/client.sh trials</code>, or once <code>scripts/client.sh trials --install</code> to make it automatic.</p>' : ''}
       ${d.requests.length ? d.requests.map(requestRow).join('') : '<p class="muted" style="margin:0">No trials yet. Share the form link and they appear here.</p>'}`;
     clearTimeout(poll);

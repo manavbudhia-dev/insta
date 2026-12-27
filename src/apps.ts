@@ -76,6 +76,9 @@ export function controlRouter(status: () => Record<string, unknown>) {
       res.status(404).json({ error: 'Not found' });
       return;
     }
+    // Where Instagram logins come back to (see redirectUri in instagram.ts).
+    const main = String(req.get('x-main-url') ?? '');
+    if (/^https?:\/\/[\w.:-]+$/.test(main) && main !== getSetting('main_url')) setSetting('main_url', main);
     res.setHeader('Cache-Control', 'no-store');
     next();
   });

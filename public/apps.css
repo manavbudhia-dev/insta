@@ -90,3 +90,9 @@ details.trial-step { display: block; }
 .trial-step .trial-code { margin-top: 8px; }
 .trial-step a.btn { width: 100%; }
 .trial-step #ig-wait { margin-top: 10px; }
+.trial-card .trial-switch { margin: 0; font-size: 13.5px; color: var(--muted); overflow-wrap: anywhere; }
+.linkish { border: 0; background: none; padding: 4px; font: inherit; color: var(--accent-2); text-decoration: underline; cursor: pointer; }
+.trial-card #google { width: 100%; margin-top: 20px; color: #1f1f1f; }
+.trial-card #or { margin-top: 16px; }
+.trial-card #or + form { margin-top: 12px; }
+#login-trial a { color: var(--accent-2); }

@@ -205,7 +205,10 @@ How it fits together:
 
 ### Free trials
 
-1. At `https://insta.zealcoder.in/trial` a person gives their name and email and gets a link by email. Throwaway
+1. At `https://insta.zealcoder.in/register` a person gives their name and email and gets a link by email. `/trial` itself
+   opens only after registering; that browser then stays signed in for 60 days, and "Sign in" emails a new link.
+   With Google sign-in set up, **Continue with Google** does both in one step, also from your own login page: an address
+   that is not in `GOOGLE_ALLOWED_EMAILS` goes to its trial, and never into your dashboard. Throwaway
    addresses, typos and domains without email are refused.
 2. The link proves the address. On the next page they pick their Instagram account: by sending a code as a DM to your
    connected account (this tells the app their username), or by typing it. The WhatsApp number is optional; with a real
@@ -233,6 +236,9 @@ hand: `scripts/client.sh add <name> <instagram> --trial 14 --email them@example.
 Settings (`TRIAL_DAYS`, `TRIAL_APPS`, `TRIAL_REMIND_DAYS`, `TRIAL_CONTACT`) are in `.env.example`; `TRIAL_DAYS=0` closes
 the form. An ended trial keeps running (locked) until you remove it with `scripts/client.sh remove <name> --purge`; the
 privacy policy promises deletion within 30 days after someone stops.
+
+The Instagram login of every client instance comes back to the main address (`https://insta.zealcoder.in/auth/instagram/callback`),
+which passes it on, so only that one address has to be registered with Meta.
 
 Connecting Instagram works as for any client (see above): until Meta App Review is done, the person shares their account
 with your business portfolio first.
