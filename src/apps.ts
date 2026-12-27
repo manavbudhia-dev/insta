@@ -6,6 +6,7 @@
 import crypto from 'node:crypto';
 import express from 'express';
 import { db, getSetting, log, setSetting } from './db.js';
+import { deleteAt, hasProfile, initProfile } from './account.js';
 import { makeToken } from './auth.js';
 import { changeTrial, trialContact, trialEnded, trialView } from './trial.js';
 
@@ -37,7 +38,7 @@ function switches(): Record<AppId, boolean> {
 /** What works right now: the owner's switches, or nothing once a free trial is over. */
 export function enabledApps(): Record<AppId, boolean> {
   const all = switches();
-  if (managed() && trialEnded()) for (const a of APPS) all[a] = false;
+  if (managed() && (trialEnded() || deleteAt())) for (const a of APPS) all[a] = false;
   return all;
 }
 export const appEnabled = (id: AppId) => enabledApps()[id];
@@ -54,10 +55,10 @@ export function upsell(): Upsell {
 
 /** What the dashboard pages need: which apps are on, and what a locked app should say. */
 export function appsView() {
-  return { managed: managed(), apps: enabledApps(), names: APP_NAMES, upsell: upsell(), trial: managed() ? trialView() : null };
+  return { managed: managed(), apps: enabledApps(), names: APP_NAMES, upsell: upsell(), trial: managed() ? trialView() : null, deleteAt: managed() ? deleteAt() : null, profileName: managed() ? getSetting('profile_name') : '' };
 }
 /** For the owner's Clients page: the switches stay visible (and editable) after a trial has ended. */
-const ownerView = () => ({ ...appsView(), apps: switches() });
+const ownerView = () => ({ ...appsView(), apps: switches(), hasProfile: hasProfile() });
 
 function safeEqual(a: string, b: string): boolean {
   const x = crypto.createHash('sha256').update(a).digest();
@@ -99,6 +100,10 @@ export function controlRouter(status: () => Record<string, unknown>) {
       setSetting('apps_upsell', JSON.stringify({ message: String(b.upsell.message ?? '').slice(0, 500), contact: String(b.upsell.contact ?? '').slice(0, 200) }));
     }
     res.json(ownerView());
+  });
+  r.put('/profile', (req, res) => {
+    initProfile(req.body);
+    res.json({ ok: true });
   });
   r.post('/login-link', (_req, res) => {
     if (!getSetting('trial_ends_at')) return void res.status(409).json({ error: 'Only for instances that began as a trial' });

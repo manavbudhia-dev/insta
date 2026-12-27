@@ -72,6 +72,9 @@ export const clientStatus = (c: Client) => call(c, 'GET', '/status');
 /** A sign-in link that works once, for five minutes. */
 export const clientLoginLink = (c: Client): Promise<{ path: string }> => call(c, 'POST', '/login-link');
 
+/** Who registered, for the Account page there. */
+export const sendProfile = (c: Client, p: { name: string; business: string; phone: string }) => call(c, 'PUT', '/profile', p);
+
 const view = (c: Client, s: any) => ({ name: c.name, url: c.url, ig: c.ig, online: true, ...s });
 const offline = (c: Client, e: unknown) => ({ name: c.name, url: c.url, ig: c.ig, online: false, error: (e as Error).message || 'unreachable' });
 

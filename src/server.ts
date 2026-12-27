@@ -27,6 +27,7 @@ import { createSocialApp } from './social/routes.js';
 import { startSocial, stopSocial } from './social/scheduler.js';
 import { PLATFORMS } from './social/store.js';
 import { hasTeam, memberApps, teamGate, teamMember, teamPublic, teamRouter, tellReview, waitingCount } from './team.js';
+import { accountRouter } from './account.js';
 import { theme, themedPages } from './theme.js';
 import { initTrial, startTrialMails } from './trial.js';
 import { isRegistered, startTrialAlerts, trialSignup, trialsOpen, trialsRouter } from './trials.js';
@@ -207,6 +208,8 @@ app.get('/api/apps', requireLogin, (req, res) => {
   res.json({ ...v, clients: clientsAvailable() || trialsOpen(), team: !managed(), waiting: managed() ? 0 : waitingCount() });
 });
 app.use('/api/clients', requireLogin, clientsRouter);
+// Only a client's own instance can be deleted; the main one has no such page.
+app.use('/api/profile', requireLogin, (_req, res, next) => (managed() ? next() : void res.status(404).json({ error: 'Not found' })), accountRouter);
 app.use('/api/reminders', requireLogin, remindersRouter);
 
 // Instagram OAuth. The state is a signed, short-lived token minted only for a signed-in admin,
@@ -240,7 +243,7 @@ app.get('/auth/instagram/callback', async (req, res) => {
 });
 
 // Instagram API routes belong to the DM app or the Scheduler; account, status and logs are shared by both.
-const DM_API = /^\/(overview|rules|flows|media|contacts|outbox|insights$|settings|integrations)(\/|$)/;
+const DM_API = /^\/(overview|rules|flows|media|contacts|outbox|insights$|report|inbox|orders|settings|integrations)(\/|$)/;
 const SCHED_API = /^\/(posts|calendar)(\/|$)/;
 app.use('/api', requireLogin, (req, res, next) => {
   if (DM_API.test(req.path)) return locked('dm', () => true)(req, res, next);

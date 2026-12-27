@@ -137,3 +137,39 @@ esac`);
     fs.rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test('client.sh trials: an account deleted by its owner is purged, volume included, and only then reported', () => {
+  const { dir, run } = setup();
+  try {
+    run('add', 'leaving', 'leaving.ig');
+    run('add', 'staying', 'staying.ig');
+    const bin = path.join(dir, 'bin'), logFile = path.join(dir, 'docker.log');
+    fs.mkdirSync(bin);
+    const docker = (rm: string) => fs.writeFileSync(path.join(bin, 'docker'), `#!/bin/bash
+echo "$*" >>"${logFile}"
+case "$*" in
+  *"trialcli.js due-deletion") echo leaving ;;
+  *"ps -aq client-leaving") echo c0ntainer ;;
+  "inspect -f "*c0ntainer) echo realproject_client-leaving-data ;;
+  "volume rm "*) ${rm} ;;
+esac
+exit 0
+`, { mode: 0o755 });
+    const trials = () => execFileSync('bash', [path.join(dir, 'scripts/client.sh'), 'trials'], { cwd: dir, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], env: { ...process.env, PATH: `${bin}:${process.env.PATH}` } });
+    // The volume cannot be deleted: nothing is forgotten or reported, so the next minute tries again.
+    docker('exit 1');
+    assert.throws(trials);
+    assert.ok(fs.existsSync(path.join(dir, 'clients/leaving/.env')));
+    assert.doesNotMatch(fs.readFileSync(logFile, 'utf8'), /trialcli\.js deleted/);
+    assert.match(fs.readFileSync(logFile, 'utf8'), /up -d client-leaving/, 'runs again, so it can be asked again');
+    docker('true');
+    trials();
+    const log = fs.readFileSync(logFile, 'utf8');
+    assert.match(log, /volume rm realproject_client-leaving-data[\s\S]*trialcli\.js deleted leaving/);
+    assert.ok(!fs.existsSync(path.join(dir, 'clients/leaving')));
+    assert.ok(fs.existsSync(path.join(dir, 'clients/staying/.env')));
+    assert.doesNotMatch(log, /rm -sf client-staying/);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});

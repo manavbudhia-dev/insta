@@ -15,7 +15,7 @@ One self-hosted platform, one login, one deploy:
 
 Sign in once with `ADMIN_PASSWORD` on the **home page** (`/`). **Overview** shows your automation
 apps, workspace activity (what needs attention, upcoming posts) and your schedulers with live numbers. **Apps** lists every
-app and **Calendar** holds the content calendar for all schedulers. You also get **Tools** (reminders, LeadFinder); clients get
+app and **Calendar** holds the content calendar for all schedulers. **Reports** shows orders, order value, most ordered items, best customers, what people ask about and reply times for 7, 30 or 90 days (`src/report.ts`; amounts are the totals written on orders, not payments). You also get **Tools** (reminders, LeadFinder); clients get
 **Billing** (their trial or plan, and what they can add). Team, Clients and Sign out are in the account menu. Pages are light unless you switch to dark:
 
 | Mini app | Address | What's in it |
@@ -245,6 +245,8 @@ which passes it on, so only that one address has to be registered with Meta.
 
 Connecting Instagram works as for any client (see above): until Meta App Review is done, the person shares their account
 with your business portfolio first.
+
+**Account page.** A client or trial user finds their details under **Account** in the account menu and can delete the account there (they type DELETE). Everything stops at once; for 7 days they can sign in and keep it. After that the `scripts/client.sh trials` cron job removes the container and its data volume, forgets the registration and emails both of you. The Clients page shows accounts that are waiting to be deleted. The **How-to guide** button at the top opens the steps in `public/guide.js`.
 
 Client and trial instances do not show or answer the owner's tooling: reminders and Telegram alerts, LeadFinder, the n8n
 setup and webhooks, email settings, and the Meta app part of the setup checklist. Those exist on your own instance only.

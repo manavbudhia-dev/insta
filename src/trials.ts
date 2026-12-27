@@ -10,7 +10,7 @@
 import crypto from 'node:crypto';
 import express from 'express';
 import { APPS, managed } from './apps.js';
-import { clientLoginLink, clients, clientStatus } from './clients.js';
+import { clientLoginLink, clients, clientStatus, sendProfile } from './clients.js';
 import { config, googleConfigured } from './config.js';
 import { db, getSetting, log, redact, setSetting } from './db.js';
 import { emailKey, emailProblem } from './emailcheck.js';
@@ -431,12 +431,46 @@ export async function markFailed(id: number, error: string): Promise<void> {
   await notifyOwner(`Trial setup failed: ${r.client}`, `The instance for @${r.ig} could not be created:\n${msg}\n\nTry again from ${config.baseUrl}/clients`, { tag: 'trial' });
 }
 
+// ---------- accounts their owner deleted ----------
+/** The next instance whose week is over. Asked from the instance itself, right now, so a change of mind always counts. */
+export async function dueDeletion(): Promise<string | null> {
+  for (const c of clients()) {
+    const s = await clientStatus(c).catch(() => null);
+    if (Number(s?.deleteAt) > 0 && s.deleteAt <= Date.now()) return c.name;
+  }
+  return null;
+}
+/** After the server removed it: forget the registration too, and say so. */
+export async function markDeleted(name: string): Promise<void> {
+  const r = db.prepare("SELECT * FROM trial_requests WHERE client = ? AND status IN ('ready', 'customer')").get(name) as TrialRequest | undefined;
+  if (r) {
+    db.prepare('DELETE FROM trial_sessions WHERE request_id = ?').run(r.id);
+    db.prepare('DELETE FROM trial_requests WHERE id = ?').run(r.id);
+    if (mailConfigured()) {
+      await sendMail({ to: r.email, tag: 'account', replyTo: contact(), idempotencyKey: `deleted-${r.id}`, subject: 'Your Autopilot account has been deleted', text: `Hi ${r.name},\n\nYour Autopilot workspace and everything in it has been deleted, as you asked.\n\nYou can also remove Autopilot from Instagram: Settings, Website permissions, Apps and websites.\n\nQuestions? Write to ${contact()}.` })
+        .catch((e) => log('warn', `Deletion email: ${redact((e as Error).message)}`));
+    }
+  }
+  for (const k of [`delete_alert_${name}`, `trial_alert_${name}`]) db.prepare('DELETE FROM settings WHERE key = ?').run(k);
+  log('info', `Client ${name} was deleted at their request`);
+  await notifyOwner(`Account deleted: ${name}`, `The workspace "${name}" and its data were deleted, as its owner asked a week ago.`, { tag: 'trial' });
+}
+
 // ---------- alerts to the owner ----------
 export async function checkTrials(): Promise<void> {
   const remind = Number(process.env.TRIAL_REMIND_DAYS ?? 2) * 86400_000;
   for (const c of clients()) {
     const s = await clientStatus(c).catch(() => null);
     const t = s?.trial;
+    if (s && !s.hasProfile) {
+      const r = db.prepare("SELECT name, business, phone FROM trial_requests WHERE client = ? AND status IN ('ready', 'customer')").get(c.name) as { name: string; business: string; phone: string } | undefined;
+      if (r) await sendProfile(c, r).catch(() => {});
+    }
+    if (s?.deleteAt) {
+      const k = `delete_alert_${c.name}`;
+      if (getSetting(k) !== String(s.deleteAt) && await notifyOwner(`${c.name} asked to delete their account`, `@${c.ig} asked to delete their workspace ${c.url}. Everything there has stopped. It is deleted on ${new Date(s.deleteAt).toLocaleDateString('en-IN', { day: 'numeric', month: 'long', timeZone: 'Asia/Kolkata' })} unless they change their mind.`, { tag: 'trial', key: `${k}-${s.deleteAt}` })) setSetting(k, String(s.deleteAt));
+      continue; // no "your trial is ending" on top
+    }
     // Made permanent: a customer now, so it no longer takes one of the trial places.
     if (s && !t) db.prepare("UPDATE trial_requests SET status = 'customer' WHERE client = ? AND status = 'ready'").run(c.name);
     if (!t?.endsAt) continue;

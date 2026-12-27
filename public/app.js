@@ -298,7 +298,8 @@
     if (MEMBER) { $('#acct').disabled = true; $('#bell').remove(); }
     else { $('#acct').onclick = (e) => accountMenu(e.currentTarget); $('#bell').onclick = run(showAlerts); }
     $('#me').onclick = (e) => popover(e.currentTarget, [
-      ...(MEMBER ? [] : [{ icon: 'settings', label: 'Settings', onClick: () => (location.hash = '#settings') }, '-']),
+      ...(MEMBER ? [] : [{ icon: 'settings', label: 'Settings', onClick: () => (location.hash = '#settings') }]),
+      { icon: 'info', label: 'How-to guide', onClick: () => location.assign('/#guide') }, '-',
       { icon: 'logout', label: 'Sign out', onClick: signOut },
     ]);
   }

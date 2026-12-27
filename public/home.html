@@ -46,9 +46,9 @@
   <div id="hub" class="ov" hidden>
     <header class="ov-top"><div class="ov-in">
       <a class="ov-brand" href="#"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14 1 3.6 13.4h6.2L8.4 23 20 10h-7.2z"/></svg>Autopilot</a>
-      <nav class="ov-nav" aria-label="Main"><a href="#" data-nav="overview">Overview</a><a href="#apps" data-nav="apps">Apps</a><a href="#calendar" data-nav="calendar">Calendar</a><a href="#billing" data-nav="billing" hidden>Billing</a><a href="#tools" data-nav="tools" hidden>Tools</a></nav>
+      <nav class="ov-nav" aria-label="Main"><a href="#" data-nav="overview">Overview</a><a href="#apps" data-nav="apps">Apps</a><a href="#calendar" data-nav="calendar">Calendar</a><a href="#reports" data-nav="reports" hidden>Reports</a><a href="#billing" data-nav="billing" hidden>Billing</a><a href="#tools" data-nav="tools" hidden>Tools</a></nav>
       <div class="top-acts">
-        <button class="ov-ico" id="help" type="button" title="Help" aria-label="Help" hidden><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="M9.2 9.2a2.9 2.9 0 0 1 5.6 1c0 1.9-2.8 2.4-2.8 4M12 17.4v.01"/></svg></button>
+        <button class="ov-guide" id="guide-btn" type="button" aria-haspopup="dialog" aria-label="How-to guide"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="M9.2 9.2a2.9 2.9 0 0 1 5.6 1c0 1.9-2.8 2.4-2.8 4M12 17.4v.01"/></svg><span>How-to guide</span></button>
         <span class="ov-sep"></span>
         <button class="ov-me" id="me" type="button" aria-haspopup="menu" aria-label="Account"><span class="ov-av"><img id="me-photo" alt="" referrerpolicy="no-referrer" hidden><span id="me-initial"></span></span><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></button>
       </div>
@@ -66,6 +66,11 @@
       <div data-view="billing" hidden>
         <div class="ov-hello"><h1>Billing</h1></div>
         <div id="ov-billing"></div>
+      </div>
+      <div data-view="reports" id="ov-reports" hidden></div>
+      <div data-view="account" hidden>
+        <div class="ov-hello"><h1>Account</h1></div>
+        <div id="ov-account"><div class="skeleton" style="height:220px"></div></div>
       </div>
       <div data-view="calendar" hidden>
     <section class="cal-home" id="cal-home" aria-labelledby="cal-home-title">
@@ -146,7 +151,13 @@
     </main>
   </div>
 
+  <dialog class="ov ov-dialog" id="guide" aria-labelledby="guide-title">
+    <div class="gd-head"><h2 id="guide-title">How-to guide</h2><button class="ov-ico" type="button" id="guide-x" aria-label="Close"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"/></svg></button></div>
+    <div class="gd-body" id="guide-body"></div>
+  </dialog>
   <div id="toast" class="toast" hidden></div>
+  <script src="/guide.js"></script>
+  <script src="/report.js"></script>
   <script src="/home.js"></script>
   <script src="/reminders.js"></script>
 <script src="/theme.js"></script>

@@ -16,7 +16,7 @@
     facebook: '<path d="M14 21v-7h3l.5-4H14V8a1.5 1.5 0 0 1 1.5-1.5H18V3h-3a5 5 0 0 0-5 5v2H7v4h3v7z"/>',
     reddit: '<path d="M21 11.5a8.5 8.5 0 0 1-12.6 7.4L3 21l2.1-5.4A8.5 8.5 0 1 1 21 11.5z"/><path d="M12.5 15.5v-7m-3 3 3-3 3 3"/>',
     arrow: '<path d="M5 12h14m-7-7 7 7-7 7"/>',
-    users: '<circle cx="9" cy="8" r="4"/><path d="M2 21a7 7 0 0 1 14 0M16 4.3a4 4 0 0 1 0 7.4M18.5 14.6A7 7 0 0 1 22 21"/>', grid: '<rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/>', logout: '<path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4M16 17l5-5-5-5M21 12H9"/>',
+    user: '<circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/>', users: '<circle cx="9" cy="8" r="4"/><path d="M2 21a7 7 0 0 1 14 0M16 4.3a4 4 0 0 1 0 7.4M18.5 14.6A7 7 0 0 1 22 21"/>', grid: '<rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/>', logout: '<path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4M16 17l5-5-5-5M21 12H9"/>',
     refresh: '<path d="M21 12a9 9 0 0 1-15.5 6.2L3 16m0 5v-5h5M3 12a9 9 0 0 1 15.5-6.2L21 8m0-5v5h-5"/>',
     check: '<path d="M20 6 9 17l-5-5"/>', x: '<path d="M18 6 6 18M6 6l12 12"/>', right: '<path d="m9 18 6-6-6-6"/>', plus: '<path d="M5 12h14M12 5v14"/>',
     image: '<rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="9" cy="9" r="2"/><path d="m21 15-3-3-9 9"/>',
@@ -438,7 +438,7 @@
     <section class="ov-card ov-app">
       <div class="ov-atop">${mark(a.mark)}<span class="ov-lock" title="Not in your plan">${LOCK}</span></div>
       <h3>${esc(a.name)}</h3><p>${esc(a.desc)}</p>
-      <a class="ov-link" href="/locked?app=${a.id}">View plans ${ic('arrow')}</a>
+      ${appsInfo.deleteAt ? '' : `<a class="ov-link" href="/locked?app=${a.id}">View plans ${ic('arrow')}</a>`}
     </section>`;
   const appCard = (a) => `
     <section class="ov-card ov-app">
@@ -464,6 +464,10 @@
 
   function showStatus(apps) {
     const t = appsInfo.trial, box = $('#ov-status');
+    if (appsInfo.deleteAt) {
+      box.innerHTML = `<span class="ov-dot small bad">${ic('alert')}</span><b>Account will be deleted on ${day(appsInfo.deleteAt)}</b><a class="ov-btn plain" href="#account">Keep my account</a>`;
+      return;
+    }
     if (t) {
       box.innerHTML = `${CLOCK}<span>${t.ended ? `Trial ended · ${day(t.endsAt)}` : `${t.daysLeft} day${t.daysLeft === 1 ? '' : 's'} left in trial · Ends ${day(t.endsAt)}`}</span><a class="ov-btn plain" href="#billing">View plans</a>`;
       return;
@@ -490,7 +494,7 @@
   let person = null;
   function showMe(u) {
     person = u || null;
-    const letter = (u?.name || u?.email || shellName || 'A').trim().charAt(0).toUpperCase();
+    const letter = (u?.name || appsInfo.profileName || u?.email || shellName || 'A').trim().charAt(0).toUpperCase();
     const img = $('#me-photo');
     $('#me-initial').textContent = u?.picture ? '' : letter;
     img.hidden = !u?.picture;
@@ -506,9 +510,63 @@
     ...(appsInfo.team ? [{ label: appsInfo.waiting ? `Team (${appsInfo.waiting} to approve)` : 'Team', icon: 'users', onClick: () => location.assign('/team') }] : []),
     ...(appsInfo.clients ? [{ label: 'Clients', icon: 'grid', onClick: () => location.assign('/clients') }] : []),
     ...(appsInfo.member?.telegram ? [{ label: 'Connect Telegram', icon: 'chat', onClick: async () => { try { location.assign((await api('/telegram/link', { method: 'POST', body: {} })).link); } catch (e) { toast(e.message, true); } } }] : []),
+    { label: 'Account', icon: 'user', onClick: () => { location.hash = '#account'; } },
     { label: 'Sign out', icon: 'logout', onClick: signOut },
   ]);
-  $('#help').onclick = () => window.open(contactHref('Help with Autopilot'), '_blank', 'noopener');
+
+  // ---------- account ----------
+  const longDay = (ms) => new Date(ms).toLocaleDateString('en-US', { year: 'numeric', month: 'long', day: 'numeric' });
+  const rows = (list) => `<dl class="ac-list">${list.filter(([, v]) => v).map(([k, v]) => `<div><dt>${k}</dt><dd>${v}</dd></div>`).join('')}</dl>`;
+  async function showAccount() {
+    const box = $('#ov-account');
+    const u = person || {};
+    const face = (name) => `<span class="ov-av big">${u.picture ? `<img src="${esc(u.picture)}" alt="" referrerpolicy="no-referrer">` : esc((name || 'A').trim().charAt(0).toUpperCase())}</span>`;
+    if (!appsInfo.managed) {
+      // The main dashboard: whoever is signed in. It belongs to the server, so it is not deleted from here.
+      const m = appsInfo.member, name = m?.name || u.name || 'Owner';
+      box.innerHTML = `<section class="ov-card ac-card"><div class="ac-who">${face(name)}<div><h2>${esc(name)}</h2><p>${esc(u.email || '')}</p></div></div>
+        ${rows([['Role', m ? 'Team member' : 'Owner'], ['Signed in with', { google: 'Google', password: 'Password', link: 'A link from your email' }[u.method]], ['Address', esc(location.host)]])}
+        ${m ? '<p class="ac-note">To change your access or leave the team, ask the owner of this workspace.</p>' : ''}</section>`;
+      return;
+    }
+    const a = await api('/profile');
+    const t = a.trial, by = contactHref('My Autopilot account');
+    box.innerHTML = `
+      ${a.deleteAt ? `<section class="ov-card ac-card ac-going"><h2>This account will be deleted on ${longDay(a.deleteAt)}</h2><p>Everything has stopped. Keep your account to carry on where you left off.</p><button class="ov-btn solid" type="button" id="ac-keep">Keep my account</button></section>` : ''}
+      <section class="ov-card ac-card"><div class="ac-who">${face(a.name || shellName)}<div><h2>${esc(a.name || 'Your profile')}</h2><p>${esc(a.email || '')}</p></div></div>
+        <form id="ac-form"><label>Name<input name="name" maxlength="50" required autocomplete="name" value="${esc(a.name)}"></label><label>Business<input name="business" maxlength="120" autocomplete="organization" value="${esc(a.business)}"></label><label>Phone<input name="phone" type="tel" maxlength="24" autocomplete="tel" value="${esc(a.phone)}"></label>
+          <button class="ov-btn plain" type="submit">Save</button></form></section>
+      <section class="ov-card ac-card"><h2>Details</h2>
+        ${rows([['Email', `${esc(a.email || 'Not set')}${by ? ` <a class="ov-link" href="${esc(by)}" target="_blank" rel="noopener">Ask us to change it</a>` : ''}`], ['Instagram', a.instagram ? `@${esc(a.instagram)}` : `${a.instagramAllowed ? `@${esc(a.instagramAllowed)}, ` : ''}not connected`], ['Your address', esc(a.address.replace(/^https?:\/\//, ''))], ['Plan', `${t ? (t.ended ? `Free trial, ended ${longDay(t.endsAt)}` : `Free trial, until ${longDay(t.endsAt)}`) : 'Active'} <a class="ov-link" href="#billing">Billing</a>`], ['With us since', longDay(a.since)]])}</section>
+      ${a.deleteAt ? '' : `<section class="ov-card ac-card"><h2>Delete account</h2>
+        <p>Automatic replies and scheduled posts stop at once. After ${a.deleteDays} days your messages, contacts, orders, rules and files are deleted for good. Until then you can sign in and keep your account. Your Instagram account itself is not touched.</p>
+        <button class="ov-btn danger" type="button" id="ac-del">Delete account</button>
+        <form id="ac-confirm" hidden><label>Type DELETE to confirm<input name="confirm" autocomplete="off" autocapitalize="characters" spellcheck="false" required></label><button class="ov-btn danger" type="submit">Delete my account</button><button class="ov-btn plain" type="button" id="ac-no">Cancel</button></form></section>`}`;
+    const act = (el, ev, fn) => el?.addEventListener(ev, async (e) => {
+      e.preventDefault();
+      const b = e.submitter || e.currentTarget;
+      b.disabled = true;
+      try { await fn(e.currentTarget || el); } catch (x) { toast(x.message, true); } finally { b.disabled = false; }
+    });
+    act($('#ac-form'), 'submit', async () => { const f = $('#ac-form'); await api('/profile', { method: 'PUT', body: { name: f.elements.name.value, business: f.business.value, phone: f.phone.value } }); appsInfo.profileName = f.elements.name.value; showMe(person); toast('Saved'); await showAccount(); });
+    act($('#ac-keep'), 'click', async () => { await api('/profile/keep', { method: 'POST', body: {} }); toast('Your account stays. Everything is running again.'); await start(); });
+    $('#ac-del')?.addEventListener('click', () => { $('#ac-del').hidden = true; $('#ac-confirm').hidden = false; $('#ac-confirm input').focus(); });
+    $('#ac-no')?.addEventListener('click', () => { $('#ac-del').hidden = false; $('#ac-confirm').hidden = true; });
+    act($('#ac-confirm'), 'submit', async () => { await api('/profile/delete', { method: 'POST', body: { confirm: $('#ac-confirm').confirm.value } }); toast('Your account will be deleted. Everything has stopped.'); await start(); });
+  }
+
+  // ---------- how-to guide ----------
+  const guide = $('#guide');
+  function openGuide() {
+    const list = window.GUIDE.filter((g) => (g.app ? (Array.isArray(g.app) ? g.app : [g.app]).some(on) : true) && (g.who ? { owner: !ownerOnly, client: appsInfo.managed, member: !!appsInfo.member }[g.who] : true) && !(g.setup && appsInfo.member));
+    const by = contactHref('Help with Autopilot');
+    $('#guide-body').innerHTML = `${list.map((g, i) => `<details name="guide" ${i ? '' : 'open'}><summary>${esc(g.title)}</summary><ol>${g.steps.map((s) => `<li>${esc(s)}</li>`).join('')}</ol>${g.tip ? `<p>${esc(g.tip)}</p>` : ''}${g.href ? `<a class="ov-btn plain" href="${esc(g.href)}">${esc(g.go)}</a>` : ''}</details>`).join('')}
+      ${appsInfo.managed && by ? `<div class="gd-help"><p>Still stuck?</p><a class="ov-btn solid" href="${esc(by)}" target="_blank" rel="noopener">Contact us</a></div>` : ''}`;
+    if (!guide.open) guide.showModal();
+  }
+  $('#guide-btn').onclick = openGuide;
+  $('#guide-x').onclick = () => guide.close();
+  guide.addEventListener('click', (e) => { if (e.target === guide || e.target.closest('a')) guide.close(); }); // outside the panel, or on its way to a page
 
   /** No scheduler in this workspace yet: this month's calendar, and how to start planning on it. */
   function lockedCalendar() {
@@ -526,13 +584,17 @@
   }
 
   // ---------- views ----------
-  const VIEWS = { '': 'overview', apps: 'apps', billing: 'billing', calendar: 'calendar', tools: 'tools', reminders: 'tools' };
-  const canView = { overview: () => true, apps: () => true, billing: () => !!appsInfo.managed, calendar: () => true, tools: () => !ownerOnly };
+  const VIEWS = { '': 'overview', apps: 'apps', billing: 'billing', calendar: 'calendar', tools: 'tools', reminders: 'tools', account: 'account', reports: 'reports' };
+  const canView = { overview: () => true, apps: () => true, billing: () => !!appsInfo.managed, calendar: () => true, tools: () => !ownerOnly, account: () => true, reports: () => canReport() };
+  const canReport = () => on('dm') && (!appsInfo.member || appsInfo.member.perms.insights);
   function showView() {
     const name = location.hash.slice(1).split('/')[0];
     const v = VIEWS[name] && canView[VIEWS[name]]() ? VIEWS[name] : 'overview';
     document.querySelectorAll('[data-view]').forEach((el) => (el.hidden = el.dataset.view !== v));
     document.querySelectorAll('[data-nav]').forEach((a) => (a.dataset.nav === v ? a.setAttribute('aria-current', 'page') : a.removeAttribute('aria-current')));
+    if (v === 'reports') window.Report.show($('#ov-reports'), api);
+    if (v === 'account') showAccount().catch((e) => { $('#ov-account').innerHTML = `<p>${esc(e.message)}</p>`; });
+    if (name === 'guide') { history.replaceState(null, '', '/'); openGuide(); }
     if (name === 'reminders' && v === 'tools') $('#reminders').scrollIntoView(); else scrollTo(0, 0);
     return v;
   }
@@ -684,7 +746,7 @@
     const html = `
       <div class="ov-lead n${big.length}">${big.map(feature).join('')}${act}</div>${lists}
       ${sched.length ? `<div class="ov-sec"><h2>Post scheduling</h2><a class="ov-link" href="#calendar">${ic('calendar')}View calendar ${ic('arrow')}</a></div>${grid(sched.map(schedCard), Math.max(4, sched.length))}` : ''}
-      ${locked.length ? `<div class="ov-sec"><h2>Explore more apps</h2><span>${LOCK}${appsInfo.trial?.ended ? 'Your trial has ended' : 'Requires a plan upgrade'}</span></div>${grid(locked.map(lockedCard), locked.length > 5 ? 3 : Math.max(4, locked.length))}` : ''}`;
+      ${locked.length ? `<div class="ov-sec"><h2>${appsInfo.deleteAt ? 'Your apps' : 'Explore more apps'}</h2><span>${LOCK}${appsInfo.deleteAt ? 'Stopped' : appsInfo.trial?.ended ? 'Your trial has ended' : 'Requires a plan upgrade'}</span></div>${grid(locked.map(lockedCard), locked.length > 5 ? 3 : Math.max(4, locked.length))}` : ''}`;
     if (html !== drawn) $('#ov-body').innerHTML = drawn = html; // unchanged: keep focus and scroll as they are
     $('#ov-apps').innerHTML = apps.filter((a) => on(a.id) || !appsInfo.member).map((a) => (on(a.id) ? appCard(a) : lockedCard(a))).join('') || '<p>You do not have access to anything yet. Ask the owner of this workspace.</p>';
     showStatus(apps);
@@ -797,9 +859,9 @@
     // Reminders, Telegram, LeadFinder and n8n are the owner's tools: clients and people on a trial never see them.
     ownerOnly = !!(appsInfo.managed || appsInfo.member);
     $('#reminders').hidden = $('#lf').hidden = ownerOnly;
+    $('[data-nav=reports]').hidden = !canReport();
     $('[data-nav=billing]').hidden = !appsInfo.managed;
     $('[data-nav=tools]').hidden = ownerOnly;
-    $('#help').hidden = !(appsInfo.managed && contactHref(''));
     if (next && /^\/(dm|scheduler|linkedin|whatsapp|facebook|reddit)\/[\w./?=&#-]*$/.test(next)) return location.replace(next);
     $('#login').hidden = true;
     $('#hub').hidden = false;
@@ -811,6 +873,7 @@
       window.CALHOST.calendar.platforms = plats;
       await new Promise((res) => { const s = document.createElement('script'); s.src = '/calendar.js'; s.onload = s.onerror = res; document.body.appendChild(s); });
     }
+    showMe(s.user);
     const view = showView();
     await Promise.all([render(), view === 'calendar' ? loadCalendar() : null, on('linkedin') && !appsInfo.member ? renderStudio() : null, loadLf()]);
   }
