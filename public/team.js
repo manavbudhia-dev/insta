@@ -116,7 +116,7 @@
     box.hidden = !tele;
     if (!tele) return;
     box.innerHTML = `<div class="panel-head"><h2>Post from Telegram</h2><span class="pill ${tele.problem ? 'bad' : tele.on ? 'ok' : ''}">${tele.problem ? 'Problem' : tele.on ? 'On' : 'Off'}</span></div>
-      <p class="muted">Send your bot a photo with the caption, hashtags and a line like “kal 6 pm”. It is scheduled and shows on your calendar. Team members can do the same once you switch on “Telegram bot” in their access.</p>
+      <p class="muted">Send your bot a photo with the caption, hashtags and a line like “kal 6 pm”, “reel kal 6 pm” or “story kal 6 pm”. It is scheduled and shows on your calendar. Team members can do the same once you switch on “Telegram bot” in their access.</p>
       ${tele.problem ? `<p class="error">${esc(tele.problem)}</p>` : ''}
       ${tele.hasToken ? `<p>Bot: <b>@${esc(tele.bot)}</b>${tele.on ? `. Your Telegram: ${tele.owner ? `<b>${esc(tele.owner)}</b>` : 'not connected'}` : ''}</p>
         <div class="tm-acts"><button class="btn small ${tele.on ? '' : 'primary'}" type="button" id="tg-toggle">${tele.on ? 'Switch off' : 'Switch on'}</button>${tele.on && !tele.owner ? '<button class="btn small primary" type="button" id="tg-me">Connect my Telegram</button>' : ''}${tele.on ? `<a class="btn small ghost" href="https://t.me/${encodeURIComponent(tele.bot)}" target="_blank" rel="noopener">Open the bot</a>` : ''}</div>`

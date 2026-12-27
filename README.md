@@ -346,7 +346,7 @@ New chocolate cake 🎂
 kal 6 pm
 ```
 
-It understands `kal 6 pm`, `3 jan 18:30`, `monday 10 am`, `aaj shaam 7 baje`, `in 2 hours` and `now`, and asks for whatever is missing. Posts go to Instagram unless that line names `facebook` or `linkedin`; `story` makes a story, several photos a carousel. Each reply has **Change time** and **Cancel post**; `/posts` lists what is scheduled. The bot tells the sender when a post is out, failed, approved or sent back.
+It understands `kal 6 pm`, `3 jan 18:30`, `monday 10 am`, `aaj shaam 7 baje`, `in 2 hours` and `now`, and asks for whatever is missing. Posts go to Instagram unless that line names `facebook` or `linkedin`; The type can be on the same line or on its own: `reel kal 6 pm`, `story kal 6 pm`, `post`, `carousel`. Without it a photo becomes a post, a video a reel and several files a carousel. When the files do not suit the type (a photo for a reel) the bot asks for the right file or offers what fits. Stories are Instagram only and carry no caption. Each reply has **Make it a story** (or back), **Change time** and **Cancel post**; `/posts` lists what is scheduled. The bot tells the sender when a post is out, failed, approved or sent back.
 
 For a team member switch on **Telegram bot** in their access and send them the one-time **Telegram link** (or they use *Connect Telegram* in their account menu). Their posting levels apply, so posts that need approval wait on the Team page. Nobody else gets an answer from the bot. Telegram gives bots files up to 20 MB. The bot is read with `getUpdates`, so a bot that another service already reads (a Telegram Trigger in n8n) cannot be used here; make a second one.
 

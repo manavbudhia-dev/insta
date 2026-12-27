@@ -11,7 +11,7 @@ import { readWhen } from '../src/when.js';
 const PORT = 34871;
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ia-tg-'));
 Object.assign(process.env, { DATA_DIR: dir, ADMIN_PASSWORD: 'correct-horse-battery', SESSION_SECRET: 's'.repeat(32), META_APP_SECRET: 'x'.repeat(20), BASE_URL: 'https://insta.example', META_APP_ID: '1', META_CONFIG_ID: '2', TELEGRAM_API: `http://127.0.0.1:${PORT}`, TG_ALBUM_MS: '150', REMINDER_TICK_MS: '100', CONTROL_SECRET: '' });
-const { handle, newLink, startTelegramBot } = await import('../src/tgbot.js');
+const { handle, newLink, readText, startTelegramBot } = await import('../src/tgbot.js');
 const { db, setSetting } = await import('../src/db.js');
 const { seal } = await import('../src/vault.js');
 const { default: li } = await import('../src/linkedin/db.js');
@@ -19,16 +19,17 @@ const { default: li } = await import('../src/linkedin/db.js');
 const sent: any[] = [];
 let queue: any[] = [];
 let jpg: Buffer;
+const mp4 = Buffer.concat([Buffer.from([0, 0, 0, 24]), Buffer.from('ftypisom'), Buffer.alloc(200)]);
 const mock = http.createServer((req, res) => {
   let b = '';
   req.on('data', (d) => (b += d));
   req.on('end', () => {
     const method = req.url!.split('/').at(-1)!;
-    if (req.url!.startsWith('/file/')) return void res.end(jpg);
+    if (req.url!.startsWith('/file/')) return void res.end(req.url!.endsWith('.mp4') ? mp4 : jpg);
     const body = b ? JSON.parse(b) : {};
     const ok = (result: unknown) => { res.setHeader('Content-Type', 'application/json'); res.end(JSON.stringify({ ok: true, result })); };
     if (method === 'getUpdates') { const q = queue.filter((u) => u.update_id >= body.offset); queue = []; return void setTimeout(() => ok(q), q.length ? 0 : 50); }
-    if (method === 'getFile') return ok({ file_path: 'photos/1.jpg', file_size: 1000 });
+    if (method === 'getFile') return ok({ file_path: JSON.parse(b).file_id === 'v' ? 'videos/1.mp4' : 'photos/1.jpg', file_size: 1000 });
     if (method === 'sendMessage') sent.push(body);
     ok({ message_id: 1 });
   });
@@ -106,6 +107,49 @@ test('the time can be changed and the post cancelled', async () => {
   assert.equal(db.prepare('SELECT 1 FROM posts WHERE id = ?').get(p.id), undefined);
 });
 
+test('the type is read from the time line or a line of its own, and captions are left alone', () => {
+  const read = (s: string) => { const r = readText(s, now, IST); return [r.kind, r.app, r.at !== null, r.caption]; };
+  for (const [s, want] of [
+    ['Hi\nreel kal 6 pm', ['reel', null, true, 'Hi']], ['reel\nHi\nkal 6 pm', ['reel', null, true, 'Hi']], ['Hi\nkal 6 pm\nas story', ['story', null, true, 'Hi']],
+    ['Hi\nye reel hai\nkal 6 pm', ['reel', null, true, 'Hi']], ['Hi\ntype: story\nkal 6 pm', ['story', null, true, 'Hi']], ['Hi\nkal 6 pm insta story', ['story', 'instagram', true, 'Hi']],
+    ['Hi\nisko story par lagana kal 6 pm', ['story', null, true, 'Hi']], ['Hi\nkal 6 pm photo post', ['post', null, true, 'Hi']], ['Hi\nfeed post\nnow', ['post', null, true, 'Hi']], ['A\ncarousel - 3 jan 18:30', ['carousel', null, true, 'A']],
+    ['Hi\nरील कल शाम 6 बजे', ['reel', null, true, 'Hi']], ['reel facebook kal 6 pm', ['reel', 'facebook', true, '']],
+    ['Story time with cakes\nWatch our new reel\nkal 6 pm', ['', null, true, 'Story time with cakes\nWatch our new reel']], ['Photo\n#reel\nkal 6 pm', ['', null, true, 'Photo\n#reel']],
+  ] as [string, unknown[]][]) assert.deepEqual(read(s), want, s);
+});
+
+const video = { file_id: 'v', mime_type: 'video/mp4', file_size: 1000 };
+test('reel, story and carousel: made as asked, and a file that does not fit is asked for again', async () => {
+  await from(1, { photo, caption: 'Menu\nstory kal 6 pm' });
+  assert.equal(last().type, 'STORIES');
+  assert.match(sent.at(-1).text, /· Story[\s\S]*no caption/);
+  await press(1, `feed:instagram:${last().id}`);
+  assert.deepEqual([last().type, last().caption], ['IMAGE', 'Menu']);
+  await press(1, `story:instagram:${last().id}`);
+  assert.equal(last().type, 'STORIES');
+
+  let c = count();
+  await from(1, { photo, caption: 'My reel text\nreel kal 7 pm' });
+  assert.equal(count(), c);
+  assert.match(sent.at(-1).text, /A reel needs one video/);
+  await from(1, { video });
+  assert.deepEqual([count(), last().type, last().caption, JSON.parse(last().media).length], [c + 1, 'REELS', 'My reel text', 1]);
+
+  c = count();
+  await from(1, { photo, caption: 'One\ncarousel kal 7 pm' });
+  assert.match(sent.at(-1).text, /2 or more/);
+  for (let i = 0; i < 2; i++) await from(1, { photo, media_group_id: 'h' });
+  await new Promise((r) => setTimeout(r, 400));
+  assert.deepEqual([count(), last().type, last().caption, JSON.parse(last().media).length], [c + 1, 'CAROUSEL', 'One', 2]);
+
+  await from(1, { photo, media_group_id: 'k', caption: 'Two\nstory kal 7 pm' });
+  await from(1, { photo, media_group_id: 'k' });
+  await new Promise((r) => setTimeout(r, 400));
+  assert.match(sent.at(-1).text, /A story holds one/);
+  await press(1, 'kind:carousel');
+  assert.deepEqual([count(), last().type], [c + 2, 'CAROUSEL']);
+});
+
 test('strangers get nothing but one short answer; groups are ignored', async () => {
   const c = count(), s = sent.length;
   await from(99, { photo, caption: 'hack\nnow' });
@@ -155,6 +199,10 @@ test('LinkedIn: named on the time line, with its own copy of the photo', async (
   const m = li.prepare('select * from media where id = ?').get(JSON.parse(p.media_json)[0].id) as any;
   assert.equal(m.post_id, p.id);
   assert.ok(fs.existsSync(path.join(dir, 'linkedin', 'media', m.file)));
+  await from(1, { photo, caption: 'No stories there\nstory linkedin kal 11 am' });
+  assert.match(sent.at(-1).text, /stories on Instagram only/);
+  await press(1, 'to:instagram');
+  assert.deepEqual([last().type, last().caption], ['STORIES', 'No stories there']);
 });
 
 test('messages are fetched by the loop, and the end of a post is reported', async () => {

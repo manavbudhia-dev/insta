@@ -31,6 +31,8 @@ CREATE TABLE IF NOT EXISTS tg_drafts (tg_id TEXT PRIMARY KEY, media TEXT NOT NUL
 -- Posts made from Telegram: told there when they are out, failed, approved or sent back.
 CREATE TABLE IF NOT EXISTS tg_posts (app TEXT NOT NULL, post_id INTEGER NOT NULL, tg_id TEXT NOT NULL, status TEXT NOT NULL, PRIMARY KEY (app, post_id));`);
 
+if (!(db.pragma('table_info(tg_drafts)') as { name: string }[]).some((c) => c.name === 'kind')) db.exec("ALTER TABLE tg_drafts ADD COLUMN kind TEXT NOT NULL DEFAULT ''");
+
 const FILE_API = process.env.TELEGRAM_API ?? 'https://api.telegram.org';
 const MAX_FILE = 20 * 1024 * 1024; // what Telegram lets a bot download
 const sha = (v: string) => crypto.createHash('sha256').update(v).digest('hex');
@@ -69,27 +71,38 @@ function targets(m: Member | null): Target[] {
   return out;
 }
 const APP_WORD: [PostApp, RegExp][] = [['instagram', /(?<!\p{L})(?:instagram|insta|ig)(?!\p{L})/iu], ['facebook', /(?<!\p{L})(?:facebook|fb)(?!\p{L})/iu], ['linkedin', /(?<!\p{L})(?:linkedin|linked in)(?!\p{L})/iu]];
-const STORY = /(?<!\p{L})story(?!\p{L})/iu;
+/** What the post is, when the message says so; otherwise the files decide (photo, reel, carousel). */
+export type Kind = '' | 'post' | 'reel' | 'story' | 'carousel';
+const KIND_WORD: [Kind, RegExp][] = [
+  ['story', /(?<!\p{L})(?:story|stories|स्टोरी)(?!\p{L})/iu], ['reel', /(?<!\p{L})(?:reels?|रील)(?!\p{L})/iu], ['carousel', /(?<!\p{L})(?:carousel|album|slides?)(?!\p{L})/iu],
+  ['post', /(?<!\p{L})(?:feed|(?:normal|simple|photo|image|picture|video)(?:\s+post)?|post)(?!\p{L})/iu],
+];
+const AROUND = /(?<![\p{L}\p{M}])(?:as|an?|type|hai|h|ye|yeh|it|is|isko|isse|ise|make|banao|bana|dalo|daalo|lagao|lagana|karna|karo|kar|do|dena|schedule|post|mein|me|on|par|pe|ko|to|है|इसे|में|पर)(?![\p{L}\p{M}])/giu;
 
 /** Takes the "when and where" line out of a text; everything else is the caption, hashtags included. */
 export function readText(text: string, now: number, tz: number) {
-  const out: { caption: string; at: number | null; app: PostApp | null; story: boolean; problem: string } = { caption: '', at: null, app: null, story: false, problem: '' };
+  const out: { caption: string; at: number | null; app: PostApp | null; kind: Kind; problem: string } = { caption: '', at: null, app: null, kind: '', problem: '' };
   const lines = text.split('\n');
+  let timed = false;
   const order = [...lines.keys()].reverse(); // people write the time last, or first
   for (const i of order) {
     const line = lines[i].trim();
     if (!line || line.length > 80 || line.startsWith('#')) continue;
     const app = APP_WORD.find(([, re]) => re.test(line));
-    const story = STORY.test(line);
-    const bare = APP_WORD.reduce((s, [, re]) => s.replace(re, ' '), line).replace(STORY, ' ').trim();
-    const when = bare ? readWhen(bare, now, tz) : null;
-    if (!when && (bare.replace(/[\s,:.-]|(?<!\p{L})(?:on|par|pe)(?!\p{L})/giu, '') || !(app || story))) continue;
+    const kind = KIND_WORD.find(([, re]) => re.test(line));
+    let bare = APP_WORD.reduce((s, [, re]) => s.replace(re, ' '), line);
+    if (kind) bare = bare.replace(kind[1], ' ');
+    if (kind || app) bare = bare.replace(AROUND, ' ');
+    bare = bare.replace(/^[\s,:;.\-–—|()]+|[\s,:;.\-–—|()]+$/g, '');
+    // One line gives the time; the type and the place may be on it or on a line of their own ("reel").
+    const when = bare && !timed ? readWhen(bare, now, tz) : null;
+    if (!when && (bare || !(app || (kind && (kind[0] !== 'post' || /feed|\spost/i.test(line)))))) continue;
     if (when && 'at' in when) out.at = when.at;
     else if (when) out.problem = 'missing' in when ? 'I got the day but not the time. For example: kal 6 pm' : 'That time has already passed.';
     out.app ??= app?.[0] ?? null;
-    out.story ||= story;
+    out.kind ||= kind?.[0] ?? '';
     lines[i] = '\u0000';
-    if (when) break;
+    if (when) timed = true;
   }
   out.caption = lines.filter((l) => l !== '\u0000').join('\n').replace(/\n{3,}/g, '\n\n').trim();
   return out;
@@ -97,7 +110,7 @@ export function readText(text: string, now: number, tz: number) {
 
 // ---------- drafts ----------
 
-interface Draft { tg_id: string; media: string; caption: string | null; at: number | null; target: string | null; story: number; updated_at: number }
+interface Draft { tg_id: string; media: string; caption: string | null; at: number | null; target: string | null; kind: Kind; updated_at: number }
 type Media = { url: string; kind: 'image' | 'video' };
 const draftOf = (id: string) => db.prepare('SELECT * FROM tg_drafts WHERE tg_id = ? AND updated_at > ?').get(id, Date.now() - 864e5) as Draft | undefined;
 const dropDraft = (id: string) => db.prepare('DELETE FROM tg_drafts WHERE tg_id = ?').run(id);
@@ -117,10 +130,27 @@ New chocolate cake 🎂
 kal 6 pm
 
 Times I understand: kal 6 pm, 3 jan 18:30, monday 10 am, aaj shaam 7 baje, in 2 hours, now.
-It goes to Instagram. To post elsewhere add the name to that line: "kal 6 pm facebook", "kal 6 pm linkedin". "story" makes an Instagram story. Several photos sent together become a carousel.
+It goes to Instagram. To post elsewhere add the name to that line: "kal 6 pm facebook", "kal 6 pm linkedin". 
+What should it be? Write it on that line too:
+"reel kal 6 pm" - a reel (send a video)
+"story kal 6 pm" - an Instagram story
+"post kal 6 pm" - a normal photo post
+"carousel kal 6 pm" - several photos sent together
+Without a word, a photo becomes a post, a video a reel, several files a carousel.
 
 /posts shows what is scheduled
 /cancel drops the post you are writing`;
+
+const typeOf = (kind: Kind, media: Media[]) => (kind === 'story' ? 'STORIES' : media.length > 1 ? 'CAROUSEL' : media[0].kind === 'video' ? 'REELS' : 'IMAGE');
+const TYPE_NAME: Record<string, string> = { IMAGE: 'Photo post', REELS: 'Reel', STORIES: 'Story', CAROUSEL: 'Carousel' };
+/** Why these files cannot be the type that was asked for; empty when they can. */
+function misfit(kind: Kind, media: Media[]): string {
+  if (!media.length) return '';
+  if (kind === 'reel' && (media.length > 1 || media[0].kind !== 'video')) return 'A reel needs one video. Send the video now';
+  if (kind === 'story' && media.length > 1) return 'A story holds one photo or video. Send just that one now';
+  if (kind === 'carousel' && media.length < 2) return 'A carousel needs 2 or more photos. Select them all and send them together now';
+  return '';
+}
 
 /** Asks for whatever is still missing, one thing at a time; with everything there, schedules the post. */
 async function advance(id: string, member: Member | null, d: Draft): Promise<void> {
@@ -135,8 +165,17 @@ async function advance(id: string, member: Member | null, d: Draft): Promise<voi
     if (some.length > 1) return void (await say(id, 'Which account?', some.slice(0, 20).map((t) => [{ text: t.name, callback_data: `to:${t.key}` }])));
     target = some[0];
   }
-  if (!media.length && (target.app === 'instagram' || !d.caption)) return void (await say(id, 'Now send the photo or video.'));
-  if (d.caption === null && !d.story) return void (await say(id, 'What is the caption? You can add the time on the last line.', [[{ text: 'No caption', callback_data: 'nocap' }]]));
+  if (d.kind === 'story' && target.app !== 'instagram') {
+    const ig = all.some((t) => t.app === 'instagram');
+    return void (await say(id, `I can make stories on Instagram only, not on ${target.name}. What should I do?`, [[{ text: 'Normal post there', callback_data: 'kind:post' }, ...(ig ? [{ text: 'Story on Instagram', callback_data: 'to:instagram' }] : [])]]));
+  }
+  if (!media.length && (target.app === 'instagram' || !d.caption || d.kind === 'reel' || d.kind === 'carousel')) return void (await say(id, d.kind === 'reel' ? 'Now send the video for the reel.' : d.kind === 'carousel' ? 'Now send the photos, all together.' : 'Now send the photo or video.'));
+  const wrong = misfit(d.kind, media);
+  if (wrong) {
+    const other = media.length > 1 ? [{ text: 'Make it a carousel', callback_data: 'kind:carousel' }] : [{ text: media[0].kind === 'video' ? 'Make it a reel' : 'Make it a photo post', callback_data: 'kind:post' }, ...(d.kind !== 'story' && target.app === 'instagram' ? [{ text: 'Make it a story', callback_data: 'kind:story' }] : [])];
+    return void (await say(id, `${wrong}, or choose:`, [other]));
+  }
+  if (d.caption === null && d.kind !== 'story') return void (await say(id, 'What is the caption? You can add the time on the last line.', [[{ text: 'No caption', callback_data: 'nocap' }]]));
   if (d.at === null) {
     return void (await say(id, 'When should it go out? Write it, for example: kal 6 pm', [
       [{ text: 'Now', callback_data: 'at:now' }, { text: 'Today 7 pm', callback_data: 'at:today 7 pm' }],
@@ -146,17 +185,20 @@ async function advance(id: string, member: Member | null, d: Draft): Promise<voi
   const st = stampFor(member, target.app);
   let postId: number;
   if (target.app === 'instagram') {
-    const type = d.story ? 'STORIES' : media.length > 1 ? 'CAROUSEL' : media[0].kind === 'video' ? 'REELS' : 'IMAGE';
-    postId = createInstagramPost({ type, media, caption: d.story ? '' : caption, scheduled_at: at }, st);
+    // Stories have no caption; it is kept, in case the post is changed back from a story.
+    postId = createInstagramPost({ type: typeOf(d.kind, media), media, caption, scheduled_at: at }, st);
   } else if (target.app === 'facebook') postId = createSocialPost('facebook', { account_id: Number(target.key.split(':')[1]), text: caption, media, scheduled_at: at }, st);
   else postId = createLinkedInPost(Number(target.key.split(':')[1]), caption, media, at, member, st.status);
   dropDraft(id);
   db.prepare('INSERT OR REPLACE INTO tg_posts VALUES (?, ?, ?, ?)').run(target.app, postId, id, st.status);
   tellReviewFor(member, target.app, postId, caption);
   const soon = at - Date.now() < 60_000;
-  await say(id, `${st.status === 'review' ? '📝 Sent to the owner for approval' : soon ? '🚀 Publishing now' : '✅ Scheduled'}\n${target.name}${d.story ? ' story' : ''}\n${soon ? '' : `${show(at)}\n`}${media.length > 1 ? `${media.length} files\n` : ''}${caption ? `\n${caption.slice(0, 300)}` : ''}`,
-    [[...(soon ? [] : [{ text: 'Change time', callback_data: `time:${target.app}:${postId}` }]), { text: 'Cancel post', callback_data: `del:${target.app}:${postId}` }]]);
+  const story = d.kind === 'story', what = target.app === 'instagram' ? TYPE_NAME[typeOf(d.kind, media)] : !media.length ? 'Text post' : media[0].kind === 'video' ? 'Video' : media.length > 1 ? 'Photos' : 'Photo post';
+  await say(id, `${st.status === 'review' ? '📝 Sent to the owner for approval' : soon ? '🚀 Publishing now' : '✅ Scheduled'}\n${target.name} · ${what}\n${soon ? '' : `${show(at)}\n`}${media.length > 1 ? `${media.length} files\n` : ''}${caption ? (story ? '\nInstagram stories have no caption, so your text will not show. Write it on the photo or video itself.' : `\n${caption.slice(0, 300)}`) : ''}`,
+    [...(!soon && target.app === 'instagram' && media.length === 1 ? [[switchButton(story, media[0].kind, postId)]] : []), [...(soon ? [] : [{ text: 'Change time', callback_data: `time:${target.app}:${postId}` }]), { text: 'Cancel post', callback_data: `del:${target.app}:${postId}` }]]);
 }
+
+const switchButton = (story: boolean, file: Media['kind'], postId: number): Button => (story ? { text: file === 'video' ? 'Make it a reel' : 'Make it a photo post', callback_data: `feed:instagram:${postId}` } : { text: 'Make it a story', callback_data: `story:instagram:${postId}` });
 
 function createLinkedInPost(account: number, text: string, media: Media[], at: number, m: Member | null, status: string): number {
   const videos = media.filter((x) => x.kind === 'video').length;
@@ -206,7 +248,7 @@ async function list(id: string, member: Member | null): Promise<void> {
   const mine = (app: string) => (db.prepare(`SELECT post_id FROM tg_posts WHERE app = ?${member ? ' AND tg_id = ?' : ''}`).all(...(member ? [app, id] : [app])) as { post_id: number }[]).map((r) => r.post_id);
   for (const [app, t] of Object.entries(TABLE)) for (const p of mine(app)) {
     const r = t.db.prepare(`SELECT *, ${t.at} AS at FROM ${t.table} WHERE id = ? AND status IN ('scheduled','review')`).get(p) as any;
-    if (r) rows.push({ at: r.at, line: `${show(r.at)} · ${app}${r.status === 'review' ? ' · waiting for approval' : ''}\n${String(r.caption ?? r.text ?? '').split('\n')[0].slice(0, 80) || '(no caption)'}` });
+    if (r) rows.push({ at: r.at, line: `${show(r.at)} · ${app}${app === 'instagram' ? ` · ${TYPE_NAME[r.type]}` : ''}${r.status === 'review' ? ' · waiting for approval' : ''}\n${String(r.caption ?? r.text ?? '').split('\n')[0].slice(0, 80) || '(no caption)'}` });
   }
   rows.sort((a, b) => a.at - b.at);
   await say(id, rows.length ? rows.slice(0, 15).map((r) => r.line).join('\n\n') : 'Nothing is scheduled from Telegram. Send a photo to begin.');
@@ -247,7 +289,8 @@ function applyText(id: string, d: Draft | undefined, text: string): { draft: Dra
   const patch: Partial<Draft> = {};
   if (r.at !== null) patch.at = r.at;
   if (r.app) patch.target = r.app;
-  if (r.story) { patch.story = 1; patch.target = 'instagram'; }
+  if (r.kind) patch.kind = r.kind;
+  if (r.kind === 'story' && !r.app && !d?.target) patch.target = 'instagram';
   // While only the time is missing, other words are not taken for a new caption.
   const wantsTime = !!d && d.caption !== null && d.at === null && JSON.parse(d.media).length > 0;
   if (r.caption && !wantsTime) patch.caption = d?.caption ? `${d.caption}\n${r.caption}` : r.caption;
@@ -300,7 +343,8 @@ async function onMessage(msg: any): Promise<void> {
     const same = group && albums.has(group);
     const old = draftOf(id);
     // A new photo begins a new post, unless it belongs to the album being sent or completes text sent before it.
-    if (old && !same && JSON.parse(old.media).length) dropDraft(id);
+    // A file sent because the first one did not suit the type takes its place, and caption and time stay.
+    if (old && !same && JSON.parse(old.media).length) { if (!text && misfit(old.kind, JSON.parse(old.media))) change(id, { media: '[]' }); else dropDraft(id); }
     const media = [...JSON.parse(draftOf(id)?.media ?? '[]'), { url: saved.url, kind: saved.kind }] as Media[];
     if (media.length > 20) throw new UserError('A carousel can hold up to 20 files');
     let d = change(id, { media: JSON.stringify(media) }), problem = '';
@@ -327,10 +371,20 @@ async function onButton(q: any): Promise<void> {
   const done = (text?: string) => tg(token(), 'answerCallbackQuery', { callback_query_id: q.id, ...(text ? { text } : {}) }).catch(() => {});
   if (!who) return void (await done('You no longer have access.'));
   const clear = () => tg(token(), 'editMessageReplyMarkup', { chat_id: id, message_id: q.message.message_id }).catch(() => {});
-  const post = /^(del|time):(instagram|facebook|linkedin):(\d+)$/.exec(data);
+  const post = /^(del|time|story|feed):(instagram|facebook|linkedin):(\d+)$/.exec(data);
   if (post) {
     if (!ownPost(id, who.member, post[2], Number(post[3]))) { await clear(); return void (await done('That post can no longer be changed.')); }
     if (post[1] === 'time') { moving.set(id, { app: post[2], id: Number(post[3]), until: Date.now() + 15 * 60_000 }); await done(); return void (await say(id, 'What is the new time? For example: kal 6 pm')); }
+    if (post[1] === 'story' || post[1] === 'feed') {
+      const row = db.prepare('SELECT media, caption, scheduled_at FROM posts WHERE id = ?').get(Number(post[3])) as { media: string; caption: string; scheduled_at: number };
+      const files = JSON.parse(row.media) as Media[], story = post[1] === 'story';
+      if (post[2] !== 'instagram' || files.length !== 1) return void (await done());
+      const type = typeOf(story ? 'story' : 'post', files), again = stampFor(who.member, 'instagram').status === 'review';
+      db.prepare(`UPDATE posts SET type = ?${again ? ", status = 'review', review_note = NULL" : ''} WHERE id = ? AND status IN ('scheduled','review')`).run(type, Number(post[3]));
+      await clear(); await done();
+      return void (await say(id, `✅ It is now a ${TYPE_NAME[type].toLowerCase()}, ${again ? 'waiting for approval, ' : ''}for ${show(row.scheduled_at)}.${story && row.caption ? '\nStories have no caption, so your text will not show.' : ''}`,
+        [[switchButton(story, files[0].kind, Number(post[3]))], [{ text: 'Change time', callback_data: `time:instagram:${post[3]}` }, { text: 'Cancel post', callback_data: `del:instagram:${post[3]}` }]]));
+    }
     const t = TABLE[post[2]];
     t.db.prepare(`DELETE FROM ${t.table} WHERE id = ? AND status IN ('scheduled','review')`).run(Number(post[3]));
     db.prepare('DELETE FROM tg_posts WHERE app = ? AND post_id = ?').run(post[2], Number(post[3]));
@@ -341,6 +395,8 @@ async function onButton(q: any): Promise<void> {
   await clear(); await done();
   if (!d) return void (await say(id, 'That post is no longer being written. Send the photo again.'));
   if (data === 'nocap') return advance(id, who.member, change(id, { caption: '' }));
+  const kind = /^kind:(post|story|carousel)$/.exec(data)?.[1] as Kind | undefined;
+  if (kind) return advance(id, who.member, change(id, { kind }));
   if (data.startsWith('to:')) return advance(id, who.member, change(id, { target: data.slice(3) }));
   if (data.startsWith('at:')) {
     const w = readWhen(data.slice(3), Date.now(), zone());
