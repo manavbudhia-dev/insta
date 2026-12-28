@@ -87,6 +87,16 @@ h1{margin:0;font-size:26px;line-height:1.15;font-weight:700;letter-spacing:-.01e
 .t-pu{background:rgba(34,213,139,.14);color:#3ee0a0}
 .t-fa{background:rgba(255,93,120,.14);color:#ff6a80}
 
+/* schedule switch */
+.sch{display:flex;align-items:center;gap:16px;margin-top:24px;padding:16px;border:1px solid var(--line);border-radius:14px;background:var(--card)}
+.sch .t{flex:1;min-width:0}.sch b{display:block;font-size:15.5px;font-weight:700}.sch small{display:block;margin-top:2px;color:var(--muted);font-size:14px}
+.sch.off{border-color:var(--amber)}
+.sw{flex:none;position:relative;width:52px;height:30px;padding:0;border:0;border-radius:999px;background:#6b7396;transition:background .15s}
+.sw::after{content:"";position:absolute;left:3px;top:3px;width:24px;height:24px;border-radius:50%;background:#fff;transition:transform .15s}
+.sw[aria-checked=true]{background:#5f38fd}.sw[aria-checked=true]::after{transform:translateX(22px)}
+.sch+.stats{margin-top:16px}
+.md .opt{display:flex;gap:12px;align-items:flex-start;font-weight:500;cursor:pointer;margin:0 0 12px}.md .opt input{margin:3px 0 0;flex:none;accent-color:#5f38fd}
+
 /* filter row */
 .fr{display:flex;gap:8px;flex-wrap:nowrap;align-items:center}.fr .dd{flex:none}@media (max-width:760px){.fr{flex-wrap:wrap}.srch{flex:1 1 100%}}.fchip{margin:12px 0 0}
 .seg{display:flex;border:1px solid var(--line2);border-radius:12px;height:42px;background:rgba(9,12,40,.5);overflow:hidden;max-width:100%;overflow-x:auto}
@@ -332,6 +342,8 @@ h1{margin:0;font-size:26px;line-height:1.15;font-weight:700;letter-spacing:-.01e
         <button class="create" id="create"><svg class="i"><use href="#plus"/></svg>Create post</button>
       </div>
 
+      <div class="sch" id="sch" hidden><div class="t"><b id="scht">Schedule</b><small id="schs"></small></div><button class="sw" id="sw" role="switch" aria-checked="true" aria-labelledby="scht" aria-describedby="schs"></button></div>
+
       <div class="stats" id="stats"></div>
 
       <div class="fr">
@@ -372,7 +384,7 @@ const RANGES=[[7,"Last 7 days"],[30,"Last 30 days"],[90,"Last 90 days"],[0,"All 
 const SORTS=[["new","Newest first"],["old","Oldest first"]];
 const CRANGES=[[7,"Last 7 days"],[14,"Last 14 days"],[30,"Last 30 days"]];
 const FILTERS=[["all","All posts"],["scheduled","Scheduled"],["draft","Drafts"],["published","Published"],["failed","Failed"]];
-let posts=[],filter="all",q="",range=30,sort="new",dayF=null,wk=thisMon,sel=iso(add(thisMon,4)),cr=7,picked=new Set(),loaded=false,tt;
+let posts=[],filter="all",q="",range=30,sort="new",dayF=null,wk=thisMon,sel=iso(add(thisMon,4)),cr=7,picked=new Set(),loaded=false,tt,sched={paused:false,missed:0},admin=false;
 
 function toast(m){const t=$("toast");t.textContent=m;t.classList.add("on");clearTimeout(tt);tt=setTimeout(()=>t.classList.remove("on"),3200)}
 async function api(p,o={}){const r=await fetch(p,{method:o.method||"GET",headers:{"Content-Type":"application/json"},body:o.body?JSON.stringify(o.body):undefined});
@@ -421,7 +433,7 @@ function card(p){
  const av=org?`<span class="av init">${esc(name.trim().slice(0,1).toUpperCase()||"P")}</span>`:`<svg class="av" viewBox="0 0 64 64"><use href="#face"/></svg>`;
  const l1=g==="draft"?"Last edited "+ago(k):relDay(d)+", "+time(d);
  const l2=d.toLocaleDateString("en-US",{weekday:"short",month:"short",day:"numeric",year:"numeric"});
- const label=p.status==="publishing"?"Publishing…":p.status==="review"?(p.review_note?"Sent back":"Waiting for approval"):{scheduled:"Scheduled",published:"Published",draft:"Draft",failed:"Failed"}[g];
+ const held=sched.paused&&p.status==="scheduled",label=held?(p.when_at<=Date.now()?"Missed while paused":"Paused"):p.status==="publishing"?"Publishing…":p.status==="review"?(p.review_note?"Sent back":"Waiting for approval"):{scheduled:"Scheduled",published:"Published",draft:"Draft",failed:"Failed"}[g];
  const status=g==="published"?`<div class="ok"><i></i>Published successfully</div>`:g==="failed"?`<div class="er">${ic("alert")}<span>${esc(p.error||"Publishing failed")}</span></div>`:p.status==="review"&&p.review_note?`<div class="er">${ic("alert")}<span>${esc(p.review_note)}</span></div>`:"";
  const mine=picked.has(p.id);
  return `<article class="pc${mine?" sel":""}" data-id="${p.id}">
@@ -429,7 +441,7 @@ function card(p){
   <div class="hd">
    <div class="au"><span class="avw">${av}<b class="lib">in</b></span><div style="min-width:0"><div class="nm">${esc(name)}</div><div class="pf"><b class="lib">in</b>${org?"Company page":"Personal profile"}</div></div></div>
    <div class="dt">${ic("cal")}<div><b>${esc(l1)}</b><small>${esc(l2)}</small></div></div>
-   <span class="pill s-${p.status==="publishing"?"publishing":g}">${label}</span>${p.ai?'<span class="pill s-ai" title="Written by Auto content">AI</span>':""}
+   <span class="pill s-${p.status==="publishing"?"publishing":held?"draft":g}">${label}</span>${p.ai?'<span class="pill s-ai" title="Written by Auto content">AI</span>':""}
   </div>
   <p class="tx">${esc(p.text)}</p>
   ${thumb(p)}
@@ -481,7 +493,31 @@ const bestDay=today.getHours()<10?0:1;
 $("bt").textContent=(bestDay?"Tomorrow":"Today")+", 10:00 AM – 12:00 PM";
 $("best").onclick=()=>location.href="/linkedin/";
 
-function renderAll(){renderWeek();renderTop();renderBulk();renderList();renderChart()}
+/* ---------- schedule switch ---------- */
+const nPosts=n=>n+(n===1?" post":" posts");
+function renderSched(){
+ const off=sched.paused,n=posts.filter(p=>p.status==="scheduled").length;
+ $("sch").hidden=!loaded;$("sch").classList.toggle("off",off);
+ $("scht").textContent=off?"Schedule is paused":"Schedule is on";
+ $("schs").textContent=off?"Nothing publishes until you turn it back on."+(sched.missed?" "+nPosts(sched.missed)+" missed so far.":""):n?nPosts(n)+" will publish automatically.":"Posts you schedule publish automatically.";
+ $("sw").setAttribute("aria-checked",String(!off));$("sw").hidden=!admin}
+async function setSched(paused,missed){
+ const b=$("sw");b.disabled=true;
+ try{const r=await api("/linkedin/api/schedule",{method:"POST",body:{paused,missed}});sched=r;
+  toast(paused?"Schedule paused":r.drafted?"Schedule is on. "+nPosts(r.drafted)+" moved to drafts":"Schedule is on");
+  renderSched();renderList();reloadSoon(0)}
+ finally{b.disabled=false}}
+$("sw").onclick=async()=>{
+ try{
+  if(!sched.paused)return await setSched(true);
+  sched=(await api("/linkedin/api/status")).schedule; // posts may have come due since the page loaded
+  if(!sched.paused||!sched.missed)return await setSched(false);
+  const one=sched.missed===1;
+  openModal({title:"Turn the schedule back on",ok:"Turn on",body:`<p>${nPosts(sched.missed)} missed ${one?"its":"their"} time while paused.</p><label class="opt"><input type="radio" name="ms" value="draft" checked>Move ${one?"it":"them"} to drafts, so I can pick a new time</label><label class="opt"><input type="radio" name="ms" value="publish">Publish ${one?"it":"all of them"} now</label>`,
+   async onOk(){await setSched(false,document.querySelector("[name=ms]:checked").value)}})
+ }catch(e){toast(e.message)}};
+
+function renderAll(){renderSched();renderWeek();renderTop();renderBulk();renderList();renderChart()}
 function setFilter(f){filter=f;picked.clear();renderTop();renderBulk();renderList()}
 
 /* ---------- popover menu ---------- */
@@ -530,11 +566,12 @@ async function reload(){
  if(inflight){again=true;return}
  inflight=true;
  try{
-  const raw=await fetch("/linkedin/api/posts",{cache:"no-store"});
+  const [raw,st]=await Promise.all([fetch("/linkedin/api/posts",{cache:"no-store"}),fetch("/linkedin/api/status",{cache:"no-store"}).then(r=>r.ok?r.json():null).catch(()=>null)]);
   if(raw.status===401){location.href="/linkedin/classic.html";return}
   const txt=await raw.text();if(!raw.ok)throw new Error("Couldn’t load your queue");
-  if(txt!==lastJson||!loaded){
-   lastJson=txt;posts=JSON.parse(txt);loaded=true;
+  const now=st&&st.schedule||sched,snap=txt+now.paused+now.missed;
+  if(snap!==lastJson||!loaded){
+   lastJson=snap;sched=now;posts=JSON.parse(txt);loaded=true;
    picked.forEach(id=>{if(!posts.some(p=>p.id===id))picked.delete(id)});
    if(idle())renderAll();else pending=true; // don't yank a menu or dialog away; redraw when it closes
   }
@@ -599,7 +636,7 @@ addEventListener("online",()=>reloadSoon(0));addEventListener("pageshow",e=>{if(
 setInterval(()=>{if(!document.hidden&&!live)reloadSoon(0)},20000);
 
 renderAll();
-api("/linkedin/api/me").then(me=>{$("me").textContent=me.name+(me.role==="admin"?" (admin)":"")}).catch(()=>{});
+api("/linkedin/api/me").then(me=>{admin=me.role==="admin";renderSched();$("me").textContent=me.name+(me.role==="admin"?" (admin)":"")}).catch(()=>{});
 reload();
 </script>
 <script src="/linkedin/shell.js"></script>

@@ -211,6 +211,44 @@ test('AI studio: a refusal or a missing idea comes back as a clear error', async
   assert.equal((await call('POST', '/linkedin/api/auto/compose', { idea: '   ' })).status, 400);
 });
 
+test('the schedule switch: paused posts stay put, missed ones become drafts on resume, team members cannot flip it', async () => {
+  const db = new Database(path.join(dataDir, 'linkedin', 'autopilot.db'));
+  // No token on this account: a post the scheduler touches fails at once, without calling LinkedIn.
+  const acc = db.prepare("insert into accounts(name,kind,urn) values('No token','member','urn:li:person:T9')").run().lastInsertRowid;
+  const add = (text: string, at: number) => Number(db.prepare("insert into posts(account_id,text,when_at,status,created_by) values(?,?,?,'scheduled',1)").run(acc, text, at).lastInsertRowid);
+  const status = (id: number) => (db.prepare('select status from posts where id=?').get(id) as { status: string }).status;
+  const settle = async (id: number, want: string) => { for (let i = 0; i < 50 && status(id) !== want; i++) await new Promise((r) => setTimeout(r, 50)); assert.equal(status(id), want); };
+
+  assert.equal((await call('POST', '/linkedin/api/schedule', { paused: 'yes' })).status, 400);
+  assert.equal((await call('POST', '/linkedin/api/schedule', { paused: true }, '')).status, 401);
+  await call('POST', '/linkedin/api/users', { email: 'sw@example.com', password: 'long-enough-1' });
+  const ed = (await call('POST', '/linkedin/api/login', { email: 'sw@example.com', password: 'long-enough-1' }, '')).res.headers.get('set-cookie')!.split(';')[0];
+  assert.equal((await call('POST', '/linkedin/api/schedule', { paused: true }, ed)).status, 403);
+
+  assert.equal((await call('POST', '/linkedin/api/schedule', { paused: true })).json.paused, true);
+  const missed = add('missed', Date.now() - 1000), later = add('later', Date.now() + 864e5), now = add('now', Date.now() + 864e5);
+  assert.equal((await call('GET', '/linkedin/api/status', undefined, ed)).json.schedule.missed, 1);
+
+  // "Post now" is a person's choice, so it still runs; it must not drag the other due post along.
+  assert.equal((await call('POST', `/linkedin/api/posts/${now}/retry`)).status, 200);
+  await settle(now, 'failed');
+  assert.equal(status(missed), 'scheduled');
+
+  const on = await call('POST', '/linkedin/api/schedule', { paused: false });
+  assert.deepEqual([on.json.paused, on.json.drafted], [false, 1]);
+  assert.equal(status(missed), 'draft');
+  assert.equal(status(later), 'scheduled');
+
+  // Asking to publish the missed ones sends them; turning on an already running schedule drafts nothing.
+  await call('POST', '/linkedin/api/schedule', { paused: true });
+  const send = add('send', Date.now() - 1000);
+  assert.equal((await call('POST', '/linkedin/api/schedule', { paused: false, missed: 'publish' })).json.drafted, 0);
+  await settle(send, 'failed');
+  db.prepare('delete from posts where account_id=?').run(acc);
+  db.prepare('delete from accounts where id=?').run(acc);
+  db.close();
+});
+
 test('signing out from the LinkedIn section ends the dashboard session too', async () => {
   const out = await call('POST', '/linkedin/api/logout');
   assert.equal(out.json.owner, true);

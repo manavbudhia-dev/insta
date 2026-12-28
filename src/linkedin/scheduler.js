@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import db, { tokenFor } from './db.js';
 import { createPost, shareStats, uploadImage, uploadVideo, waitForVideo } from './linkedin.js';
-import { checkExpiry, sendWebhook, alertsOn, appUrl } from './settings.js';
+import { checkExpiry, sendWebhook, alertsOn, appUrl, pausedSince } from './settings.js';
 import { PREFIX } from './paths.js';
 import { runAuto } from './autogen.js';
 import { emitPosts } from './events.js';
@@ -23,7 +23,7 @@ export function start() {
   db.prepare("update posts set status='failed', error='Server restarted while publishing. Check LinkedIn before retrying.' where status='publishing'").run();
   const tick = safe('Publishing', publishDue), stats = safe('Stats sync', refreshStats),
     expiry = safe('Expiry check', checkExpiry), sweep = safe('Media cleanup', async () => sweepOrphans()),
-    auto = safe('Auto content', async () => { await runAuto(); emitPosts(); });
+    auto = safe('Auto content', async () => { if (pausedSince()) return; await runAuto(); emitPosts(); });
   setInterval(tick, 30_000);
   setInterval(stats, 60 * 60_000);
   setInterval(expiry, 60 * 60_000);
@@ -61,13 +61,15 @@ async function buildContent(post, acc, token) {
   return items.length === 1 ? { media: img(items[0]) } : { multiImage: { images: items.map(img) } };
 }
 
-async function publishDue() {
-  if (busy || stopping) return;
+// While the schedule is paused nothing goes out by itself; `only` is a post the user pressed "Post now" on.
+async function publishDue(only = null) {
+  if (busy || stopping || (pausedSince() && !only)) return;
   busy = true;
   try {
     const due = db.prepare("select id from posts where status='scheduled' and when_at<=? order by when_at").all(Date.now());
     for (const { id } of due) {
       if (stopping) break;
+      if (pausedSince() && id !== only) continue; // also stops a run that was under way when the switch was turned off
       // Atomic claim: two workers can never publish the same row.
       const claim = db.prepare("update posts set status='publishing', attempts=attempts+1 where id=? and status='scheduled'").run(id);
       if (!claim.changes) continue;

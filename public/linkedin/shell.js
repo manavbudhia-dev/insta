@@ -18,3 +18,9 @@
 /* shared: a team member has no use for the owner's pages */
 fetch("/linkedin/api/me",{credentials:"same-origin"}).then(function(r){return r.ok?r.json():null}).then(function(me){
  if(me&&me.team)document.querySelectorAll('[data-go$="auto.html"],[data-go$="settings.html"],[data-go$="accounts.html"]').forEach(function(a){a.remove()})}).catch(function(){});
+
+/* shared: while the schedule is paused, say so on every page (the Queue page has the switch itself) */
+(function(){var tabs=document.querySelector(".tabs");if(!tabs||document.getElementById("sch"))return;
+ fetch("/linkedin/api/status",{credentials:"same-origin"}).then(function(r){return r.ok?r.json():null}).then(function(s){
+  if(!s||!s.schedule||!s.schedule.paused)return;var d=document.createElement("div");d.className="pausebar";d.setAttribute("role","status");
+  d.innerHTML='<span>Your schedule is paused. Nothing publishes until you turn it back on.</span> <a href="/linkedin/queue.html">Open Queue</a>';tabs.after(d)}).catch(function(){})})();
