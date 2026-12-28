@@ -18,6 +18,9 @@ export const getSecret = (k) => { const v = getSetting(k); if (!v) return ''; tr
 export const currentVersion = () => getSetting('linkedin_version') || process.env.LINKEDIN_VERSION || '202606';
 export const versionSource = () => (getSetting('linkedin_version') ? 'settings' : process.env.LINKEDIN_VERSION ? 'env' : 'default');
 export const reminderDays = () => Math.min(30, Math.max(1, parseInt(getSetting('reminder_days') || '7', 10) || 7));
+// The owner's Schedule switch. Holds the time it was turned off, so it survives a restart; no value = running.
+export const pausedSince = () => Number(getSetting('schedule_paused')) || null;
+export const setPaused = (on) => setSetting('schedule_paused', on ? pausedSince() || Date.now() : '');
 export const webhookUrl = () => getSetting('webhook_url') || '';
 
 export const linkedinCreds = () => ({

@@ -130,3 +130,6 @@ body.noweek .tabs{margin-top:22px}
 .tabs .tablink{display:flex;align-items:center;gap:10px;white-space:nowrap;height:46px;padding:0 15px;font-size:13.8px;font-weight:600;color:#b4bedf;text-decoration:none}
 .tabs .tablink:hover{color:#dfe3fb}
 .tabs .tablink svg.i{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:1.7}
+/* shown on every page while the schedule is paused */
+.pausebar{margin-top:16px;padding:12px 16px;border:1px solid var(--amber);border-radius:12px;background:var(--card);color:var(--text);font-size:14px}
+.pausebar a{color:var(--vtext);font-weight:600;margin-left:8px}
