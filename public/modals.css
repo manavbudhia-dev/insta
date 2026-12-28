@@ -195,7 +195,7 @@
 .sp-tz:focus-within { border-color: #a78bfa; box-shadow: 0 0 0 3px rgba(139, 92, 246, .25); }
 
 /* instagram preview */
-.sp-prev { position: sticky; top: 0; border: 1px solid rgba(139, 116, 255, .32); border-radius: 22px; padding: 22px 22px 22px; background: linear-gradient(170deg, rgba(40, 30, 110, .6), rgba(26, 20, 80, .6)); }
+.sp-prev { border: 1px solid rgba(139, 116, 255, .32); border-radius: 22px; padding: 22px 22px 22px; background: linear-gradient(170deg, rgba(40, 30, 110, .6), rgba(26, 20, 80, .6)); }
 .sp-prev-h { display: flex; align-items: center; gap: 16px; margin-bottom: 18px; }
 .sp-prev-h h3 { margin: 0; font-size: 24px; font-weight: 600; color: #fff; }
 svg.sp-ig { width: 42px; height: 42px; border-radius: 50%; padding: 5px; background: linear-gradient(135deg, #fd5d93, #c13584 45%, #833ab4); }
