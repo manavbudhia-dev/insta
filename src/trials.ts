@@ -45,16 +45,22 @@ CREATE TABLE IF NOT EXISTS trial_requests (
   add('code_until', 'INTEGER NOT NULL DEFAULT 0');
   add('mails', 'INTEGER NOT NULL DEFAULT 0');
   add('mailed_at', 'INTEGER NOT NULL DEFAULT 0');
+  add('terms_at', 'INTEGER');                    // when they ticked the box, and which version of the terms that was
+  add('terms_version', 'TEXT');
   for (const x of db.prepare("SELECT id, email FROM trial_requests WHERE email_key = ''").all() as { id: number; email: string }[]) {
     db.prepare('UPDATE trial_requests SET email_key = ? WHERE id = ?').run(emailKey(x.email), x.id);
   }
 }
+
+/** The effective date on public/terms.html and public/refund.html. Change all three together. */
+export const TERMS_VERSION = '2026-12-28';
 
 export interface TrialRequest {
   id: number; name: string; business: string; email: string; ig: string; phone: string; status: string;
   client: string | null; error: string | null; mailed: number; created_at: number; decided_at: number | null;
   email_key: string; email_ok: number; ig_ok: number; phone_ok: number; token_hash: string | null; token_until: number;
   code: string | null; code_until: number; mails: number; mailed_at: number;
+  terms_at: number | null; terms_version: string | null;
 }
 
 export const trialDays = (): number => {
@@ -315,9 +321,10 @@ trialSignup.post('/start', wrap((req) => {
     const d = phone.replace(/\D/g, '');
     if (phone && (!/^\+?[\d\s()-]+$/.test(phone) || d.length < 10 || d.length > 15 || (d.length === 10 && !/^[6-9]/.test(d)))) throw new Bad('Please check the phone number, or leave it empty.');
   }
+  if (req.body?.agree !== true) throw new Bad('Please tick the box to accept the Terms and Conditions and the Refund Policy.');
   const auto = process.env.TRIAL_AUTO !== '0' && activeTrials() < num('TRIAL_MAX_ACTIVE', 5);
-  db.prepare('UPDATE trial_requests SET ig = ?, phone = ?, status = ?, client = ?, code = NULL, decided_at = ? WHERE id = ?')
-    .run(ig, phone, auto ? 'approved' : 'pending', auto ? suggestName(ig) : null, auto ? Date.now() : null, r.id);
+  db.prepare('UPDATE trial_requests SET ig = ?, phone = ?, status = ?, client = ?, code = NULL, decided_at = ?, terms_at = ?, terms_version = ? WHERE id = ?')
+    .run(ig, phone, auto ? 'approved' : 'pending', auto ? suggestName(ig) : null, auto ? Date.now() : null, Date.now(), TERMS_VERSION, r.id);
   log('info', `Trial ${auto ? 'started' : 'requested'} by @${ig}`);
   void notifyOwner(
     auto ? `New trial started: @${ig}` : `New trial request: @${ig}`,

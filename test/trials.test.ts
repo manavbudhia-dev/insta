@@ -146,7 +146,7 @@ test('step 2: Instagram username and phone come from messages with the code', as
   s = (await step('/state', token)).json;
   assert.deepEqual([s.ig, s.phone], ['sweet.bakes', '+919876543210']);
   // A typed name cannot replace the confirmed one.
-  s = (await step('/start', token, { ig: 'someoneelse', phone: '1' })).json;
+  s = (await step('/start', token, { ig: 'someoneelse', phone: '1', agree: true })).json;
   assert.deepEqual([s.status, s.ig, s.code], ['approved', 'sweet.bakes', undefined]);
   await until(() => mails.some((m) => m.subject === 'New trial started: @sweet.bakes' && m.to[0] === 'owner@zealcoder.in' && /confirmed by DM/.test(m.text)), 'owner alert');
 });
@@ -207,7 +207,8 @@ test('typed usernames, and approval by the owner once the places are taken', asy
   assert.equal((await step('/start', t, { ig: '@Sweet.Bakes' })).status, 409);
   assert.equal((await step('/start', t, { ig: 'OldBakery' })).status, 409);
   assert.equal((await step('/start', t, { ig: 'ravis.cakes', phone: '12345' })).status, 400);
-  assert.equal((await step('/start', t, { ig: 'https://www.instagram.com/Ravis.Cakes/?hl=en' })).json.status, 'pending', 'TRIAL_MAX_ACTIVE reached');
+  for (const agree of [undefined, false, 'yes']) assert.match((await step('/start', t, { ig: 'ravis.cakes', agree })).json.error, /tick the box/);
+  assert.equal((await step('/start', t, { ig: 'https://www.instagram.com/Ravis.Cakes/?hl=en', agree: true })).json.status, 'pending', 'TRIAL_MAX_ACTIVE reached');
   const r = (await call(MAIN, mc, 'GET', '/api/trials')).json.requests.find((x: any) => x.ig === 'ravis.cakes');
   assert.deepEqual([r.email_ok, r.ig_ok, r.suggested], [1, 0, 'ravis-cakes']);
   const approve = (name: string) => call(MAIN, mc, 'POST', `/api/trials/${r.id}/approve`, { name });
@@ -369,4 +370,21 @@ test('one person with their own account and a place on the team moves between bo
   assert.equal(sid(await door(late)), undefined);
   await until(async () => (await W(CLIENT, cc)).json.list.length === 0, 'and the menu entry goes');
   m.close();
+});
+
+test('the terms and refund pages are public, linked and carry the version that is recorded', async () => {
+  const TERMS_VERSION = /TERMS_VERSION = '([\d-]+)'/.exec(fs.readFileSync('src/trials.ts', 'utf8'))![1];
+  const date = new Date(TERMS_VERSION).toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' });
+  for (const base of [MAIN, CLIENT]) for (const p of ['/terms', '/refund']) {
+    const r = await fetch(base + p);
+    assert.equal(r.status, 200, base + p);
+    const html = await r.text();
+    assert.ok(html.includes(`Effective ${date}`), p);
+    assert.match(html, /non-refundable/);
+  }
+  const d = new Database(path.join(mainDir, 'app.db'), { readonly: true });
+  const row = d.prepare("SELECT terms_at, terms_version FROM trial_requests WHERE ig = 'ravis.cakes'").get() as any;
+  d.close();
+  assert.equal(row.terms_version, TERMS_VERSION);
+  assert.ok(row.terms_at > 0);
 });

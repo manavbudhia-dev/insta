@@ -236,6 +236,10 @@ Once, on the server: `scripts/client.sh trials --install`. It adds a cron line t
 minute; the web app itself never gets access to Docker. Without it, run `scripts/client.sh trials` after approving. By
 hand: `scripts/client.sh add <name> <instagram> --trial 14 --email them@example.com`.
 
+To start a trial people tick a box for the Terms (`/terms`) and Refund Policy (`/refund`). The time and version are kept in
+`trial_requests` (`terms_at`, `terms_version`). When you change either page, update its date and `TERMS_VERSION` in
+`src/trials.ts`.
+
 Settings (`TRIAL_DAYS`, `TRIAL_APPS`, `TRIAL_REMIND_DAYS`, `TRIAL_CONTACT`) are in `.env.example`; `TRIAL_DAYS=0` closes
 the form. An ended trial keeps running (locked) until you remove it with `scripts/client.sh remove <name> --purge`; the
 privacy policy promises deletion within 30 days after someone stops.
