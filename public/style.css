@@ -152,6 +152,7 @@ main { min-width: 0; }
 .pthumb { width: 66px; height: 54px; border-radius: 10px; flex: none; overflow: hidden; position: relative; background: linear-gradient(135deg, #3a2f9a, #1d1b5a); display: grid; place-items: center; color: #fff; }
 .pthumb img, .pthumb video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
 .pthumb .play { position: relative; z-index: 1; width: 26px; height: 26px; border-radius: 50%; background: rgba(0, 0, 0, .45); display: grid; place-items: center; font-size: 14px; }
+.post .grow { flex: 1; min-width: 0; }
 .post .grow b { display: flex; align-items: center; gap: 8px; }
 .post .grow b svg.ig { width: 17px; height: 17px; flex: none; }
 .post .grow b em { font-style: normal; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
