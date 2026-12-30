@@ -53,6 +53,8 @@ code { font: 12.5px ui-monospace, SFMono-Regular, Menlo, monospace; background: 
 .trial-card form { display: grid; gap: 14px; margin-top: 20px; }
 .trial-card label { display: grid; grid-template-columns: auto 1fr; gap: 6px 8px; align-items: baseline; font-weight: 600; font-size: 13px; }
 .trial-card label input { grid-column: 1 / -1; width: 100%; height: 44px; border-radius: 11px; border: 1px solid var(--line-2); background: var(--bg); color: var(--text); padding: 0 12px; font: 16px var(--font); }
+.trial-card .trial-agree { grid-template-columns: 18px 1fr; gap: 10px; align-items: start; font-weight: 400; line-height: 1.5; cursor: pointer; }
+.trial-card .trial-agree input { grid-column: auto; width: 18px; height: 18px; margin: 1px 0 0; padding: 0; accent-color: var(--accent); }
 .trial-card .btn { justify-content: center; height: 44px; }
 .trial-card .trial-hp { position: absolute; left: -9999px; }
 .trial-bar { display: flex; align-items: center; justify-content: space-between; gap: 12px 18px; flex-wrap: wrap; padding: 14px 18px; margin-bottom: 18px; }

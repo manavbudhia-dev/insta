@@ -73,7 +73,7 @@
     say($('#error'), '');
     $('#go').disabled = true;
     clearTimeout(timer);
-    try { render(await api('/start', { ig: e.target.ig.value, phone: e.target.phone.value })); } catch (x) { say($('#error'), x.message); again(4000); } finally { $('#go').disabled = false; }
+    try { render(await api('/start', { ig: e.target.ig.value, phone: e.target.phone.value, agree: e.target.agree.checked })); } catch (x) { say($('#error'), x.message); again(4000); } finally { $('#go').disabled = false; }
   };
   $('#open-app').onclick = async () => {
     say($('#open-error'), '');

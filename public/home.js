@@ -485,6 +485,7 @@
       <section class="ov-card ov-plan"><div>
         <h2>${t ? 'Free trial' : 'Your plan'} ${pill(t?.ended ? ['bad', 'Ended'] : ['ok', 'Active'])}</h2>
         <p>${t ? (t.ended ? `Your trial ended on ${day(t.endsAt, 'long')}. Automatic replies have stopped. Your rules and messages are saved.` : `${t.daysLeft} day${t.daysLeft === 1 ? '' : 's'} left. It ends on ${day(t.endsAt, 'long')}.`) : mine.length ? `Includes ${esc(mine.map((a) => a.name).join(', '))}.` : 'No apps are switched on yet.'}</p>
+        <p>Payments are non-refundable except as our <a href="/refund" target="_blank" rel="noopener">Refund Policy</a> says. <a href="/terms" target="_blank" rel="noopener">Terms and Conditions</a></p>
         ${contact() ? `<p>To ${t ? 'continue with a plan' : 'change your plan'}, contact us${href ? '.' : `: <b>${esc(contact())}</b>`}</p>` : ''}</div>
         ${href ? `<a class="ov-btn solid" href="${esc(href)}" target="_blank" rel="noopener">Contact us</a>` : ''}
       </section>
