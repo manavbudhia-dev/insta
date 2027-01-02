@@ -16,6 +16,7 @@ import { db, firstTime, getSetting, log, redact } from './db.js';
 import { authorizeUrl, exchangeCode, sealStoredToken, startWebhookWatch } from './instagram.js';
 import { startFlowTimer } from './flows.js';
 import { startSnapshots } from './insights.js';
+import { startPerformance } from './performance.js';
 import { startPoller } from './poller.js';
 import { startQueue, stopQueue } from './queue.js';
 import { botOn, startTelegramBot, telegramRouter } from './tgbot.js';
@@ -306,6 +307,7 @@ const server = app.listen(config.port, () => {
   startTrialAlerts();
   startWebhookWatch();
   startSnapshots();
+  startPerformance();
   linkedin.start();
   whatsapp.start();
 });

@@ -9,7 +9,7 @@
     others: ['Change other people\'s posts', 'Edit, move or delete posts they did not write'],
     inbox: ['Instagram inbox', 'Read and answer DMs and comments'],
     automations: ['Instagram automations', 'Create and change auto-replies and flows'],
-    insights: ['Instagram insights', 'See results, without changing anything'],
+    insights: ['Insights and performance', 'See results, without changing anything'],
     telegram: ['Telegram bot', 'Schedule posts by messaging your bot, within the posting levels above'],
   };
   const PRESETS = {

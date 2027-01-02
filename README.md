@@ -406,6 +406,17 @@ The **Instagram Scheduler**'s own calendar shows Instagram posts only:
 
 Instagram data is cached for 15 minutes (per-post insights for an hour) to stay well inside Meta's rate limits.
 
+## Performance
+
+The **Performance** tab on the home page (`/#performance`) shows Instagram, the Facebook Page and the LinkedIn profile side
+by side for 7, 30 or 90 days: followers, views, engagements, engagement rate and the best posts.
+
+- **Instagram** uses the same connection as Insights. Views need `instagram_manage_insights`.
+- **Facebook Page** uses the Facebook Scheduler's connection. Views need `read_insights` in its login configuration, and
+  Meta only gives Page insights for Pages with 100 or more likes. Without them, followers and engagement on posts still show.
+- **LinkedIn profile**: LinkedIn gives a personal profile's analytics only to apps approved for its Community Management API.
+  Instead, press Export in LinkedIn's own analytics and choose the `.xlsx` file here. Importing again updates known days.
+
 ## Flows
 
 **Flows** (in the sidebar) is a visual builder for conversations with more than one step. Pick a template or start

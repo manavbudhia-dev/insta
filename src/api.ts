@@ -4,6 +4,7 @@ import path from 'node:path';
 import express, { type Request, type Response } from 'express';
 import multer from 'multer';
 import { currentUser } from './auth.js';
+import { appEnabled } from './apps.js';
 import { find, inboxSummary, saveContact, sumUp, tzOf as inboxTz } from './smart.js';
 import { report } from './report.js';
 import { fromOwner, ordersRouter, ordersSummary } from './orders.js';
@@ -14,6 +15,7 @@ import { db, DEFAULTS, getSetting, log, opt, redact, setSetting } from './db.js'
 import { clip, parseRule } from './engine.js';
 import { getFlow, GraphError, sanitizeGraph, validateGraph, type Graph } from './flows.js';
 import { automationMetrics, calendar, instagramMetrics } from './insights.js';
+import { clearLinkedIn, ImportError, importLinkedIn, performanceView } from './performance.js';
 import { accounts, connected, disconnect, ensureWebhooks, IgError, redirectUri, saveToken, selectAccount, webhookState } from './instagram.js';
 import { pollOnce } from './poller.js';
 import { enqueue, windowOpen } from './queue.js';
@@ -589,6 +591,14 @@ const tzOf = (v: unknown) => Math.max(-14 * 60, Math.min(14 * 60, Math.trunc(Num
 api.get('/insights', h((req) => automationMetrics(periodOf(req.query.days), tzOf(req.query.tz))));
 api.get('/report', h((req) => report(periodOf(req.query.days), inboxTz(req.query.tz), teamMember(req)?.perms.inbox ?? true))); // customer names only with inbox access
 api.get('/insights/instagram', h(async (req) => instagramMetrics(periodOf(req.query.days))));
+// Facebook Page, Instagram and LinkedIn profile side by side.
+api.get('/performance', h((req) => performanceView(periodOf(req.query.days), Number(req.query.page) || 0, req.query.fresh === '1')));
+api.post('/performance/linkedin', express.raw({ type: 'application/octet-stream', limit: '5mb' }), h((req) => {
+  if (!appEnabled('linkedin')) bad('LinkedIn is not part of your plan');
+  if (!Buffer.isBuffer(req.body) || !req.body.length) bad('Choose the file LinkedIn downloaded');
+  try { return importLinkedIn(req.body); } catch (e) { if (e instanceof ImportError) bad(e.message); throw e; }
+}));
+api.delete('/performance/linkedin', h(() => clearLinkedIn()));
 
 api.delete('/posts/:id', h((req) => {
   const info = db.prepare("DELETE FROM posts WHERE id = ? AND status != 'publishing'").run(Number(req.params.id));

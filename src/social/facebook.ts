@@ -13,7 +13,7 @@ export const fbRedirectUri = () => `${config.baseUrl}/facebook/auth/callback`;
 export const fbLoginReady = () => !!(config.metaAppId && config.metaAppSecret && fbConfigId());
 
 interface Opts { token?: string; proof?: boolean; query?: Record<string, string>; body?: unknown; creates?: boolean }
-async function graph<T = any>(method: 'GET' | 'POST', path: string, o: Opts = {}): Promise<T> {
+export async function graph<T = any>(method: 'GET' | 'POST', path: string, o: Opts = {}): Promise<T> {
   const url = new URL(`${config.graphBase}/${config.graphVersion}${path}`);
   for (const [k, v] of Object.entries(o.query ?? {})) url.searchParams.set(k, v);
   const headers: Record<string, string> = {};

@@ -42,7 +42,7 @@ export function startSnapshots(): void {
 // ---------------------------------------------------------------- Instagram data (cached)
 
 const cache = new Map<string, { at: number; data: unknown }>();
-async function cached<T>(key: string, ttlMs: number, fn: () => Promise<T>): Promise<T> {
+export async function cached<T>(key: string, ttlMs: number, fn: () => Promise<T>): Promise<T> {
   const hit = cache.get(key);
   if (hit && Date.now() - hit.at < ttlMs) return hit.data as T;
   const data = await fn();
@@ -109,7 +109,7 @@ export function accountInsights(days: number) {
 }
 
 /** Per-post reach, views, saves and shares for the most recent posts (needs instagram_manage_insights). */
-async function mediaInsights(m: IgMedia): Promise<Record<string, number> | null> {
+export async function mediaInsights(m: IgMedia): Promise<Record<string, number> | null> {
   if (m.media_product_type === 'STORY') return null;
   return cached(`mi:${m.id}`, 60 * 60_000, async () => {
     const read = async (metrics: string) => {

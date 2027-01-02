@@ -133,7 +133,7 @@ function allowed(m: Member, method: string, path: string): Rule {
     if ((get && path === '/api/media') || (method === 'POST' && (path === '/api/media/refresh' || path === '/api/upload'))) return true;
   }
   if (p.telegram && method === 'POST' && path === '/api/telegram/link') return true; // their own link only
-  if (p.insights && get && /^\/api\/(insights(\/instagram)?|report)$/.test(path)) return true;
+  if (p.insights && get && /^\/api\/(insights(\/instagram)?|report|performance)$/.test(path)) return true;
   return false;
 }
 
@@ -180,7 +180,7 @@ const describe = (p: Perms): string => {
   if (p.others) out.push("- Change other people's posts");
   if (p.inbox) out.push('- Instagram inbox: read and answer messages');
   if (p.automations) out.push('- Instagram automations');
-  if (p.insights) out.push('- Instagram insights');
+  if (p.insights) out.push('- Results on Instagram, Facebook and LinkedIn');
   if (p.telegram) out.push('- Schedule posts from Telegram (connect it from your account menu)');
   return out.join('\n');
 };
